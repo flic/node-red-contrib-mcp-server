@@ -182,3 +182,13 @@ describe('mcp-call', function () {
         assert.ok(out.error.message.includes('No MCP server configured'), out.error.message);
     });
 });
+
+describe('mcp-server tool search registration', function () {
+    it('keeps a tool\'s alwaysListed flag in the registry, off unless asked for', function () {
+        const node = loadServer({ toolSearch: true });
+        node.registerMCPTool('pinned', 'Pinned', {}, 30, '', 'in1', { alwaysListed: true });
+        node.registerMCPTool('found', 'Found', {}, 30, '', 'in2');
+        assert.strictEqual(node.mcpRegisteredTools.pinned.alwaysListed, true);
+        assert.strictEqual(node.mcpRegisteredTools.found.alwaysListed, false);
+    });
+});

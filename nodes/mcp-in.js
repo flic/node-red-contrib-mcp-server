@@ -32,7 +32,7 @@ module.exports = function (RED) {
         // What the tool does, when the node says: 'read' or 'write'. Older nodes say nothing.
         const readOnly = config.access === 'read' ? true : config.access === 'write' ? false : undefined;
         mcpServer.registerMCPTool(toolName, config.description, schema, timeoutSec, requiredValue, node.id,
-            { validate: config.validateArgs !== false, readOnly });
+            { validate: config.validateArgs !== false, readOnly, alwaysListed: config.alwaysListed === true });
 
         const exposeClaims = config.exposeClaims === true;
 

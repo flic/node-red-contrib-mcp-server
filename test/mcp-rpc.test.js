@@ -184,3 +184,73 @@ describe('lib/mcp-rpc argument validation', function () {
         assert.ok(out.body.result.content[0].text.startsWith('ran with'));
     });
 });
+
+describe('lib/mcp-rpc tool search', function () {
+    function searchRegistry() {
+        const obj = { type: 'object', properties: { id: { type: 'string', description: 'Container id' } }, required: ['id'] };
+        return {
+            list_containers: { description: 'List containers.', schema: { type: 'object', properties: {} }, timeoutMs: 5000, requiredValue: '', alwaysListed: true },
+            container_logs : { description: 'The last lines of a container log.', schema: obj, timeoutMs: 5000, requiredValue: '' },
+            restart_secret : { description: 'Restart a container log shipper.', schema: obj, timeoutMs: 5000, requiredValue: 'admin' }
+        };
+    }
+    const rpc = (method, params, groups, over) => handleRpc({ id: 1, method, params }, claims(groups),
+        deps(Object.assign({ toolSearch: true, tools: searchRegistry() }, over)));
+
+    it('lists the always-listed tools, search_tools and call_tool', async function () {
+        const out = await rpc('tools/list', {}, ['guest']);
+        assert.deepStrictEqual(out.body.result.tools.map(t => t.name), ['list_containers', 'search_tools', 'call_tool']);
+        const init = await rpc('initialize', {}, ['guest']);
+        assert.match(init.body.result.instructions, /found with search_tools and called with call_tool\.$/);
+    });
+
+    it('is the plain list when off, or when nothing is hidden', async function () {
+        const off = await rpc('tools/list', {}, ['guest'], { toolSearch: false });
+        assert.deepStrictEqual(off.body.result.tools.map(t => t.name), ['list_containers', 'container_logs']);
+        const reg = searchRegistry();
+        reg.container_logs.alwaysListed = true;
+        const all = await rpc('tools/list', {}, ['guest'], { tools: reg });
+        assert.deepStrictEqual(all.body.result.tools.map(t => t.name), ['list_containers', 'container_logs']);
+    });
+
+    it('finds tools with their schema, never one the caller may not see', async function () {
+        const guest = await rpc('tools/call', { name: 'search_tools', arguments: { query: 'container logs restart' } }, ['guest']);
+        const text = guest.body.result.content[0].text;
+        assert.match(text, /## container_logs\nThe last lines of a container log\.\nInput schema: \{"type":"object"/);
+        assert.ok(!text.includes('restart_secret'));
+        const admin = await rpc('tools/call', { name: 'search_tools', arguments: { names: ['restart_secret'] } }, ['admin']);
+        assert.match(admin.body.result.content[0].text, /^## restart_secret/);
+    });
+
+    it('calls through call_tool with the same gates and argument checks as tools/call', async function () {
+        const seen = [];
+        const callTool = async (name, ms, args) => { seen.push([name, args]); return 'ran ' + name; };
+        const ok = await rpc('tools/call', { name: 'call_tool', arguments: { name: 'container_logs', arguments: { id: 'x' } } }, ['guest'], { callTool });
+        assert.strictEqual(ok.body.result.content[0].text, 'ran container_logs');
+        const bad = await rpc('tools/call', { name: 'call_tool', arguments: { name: 'container_logs', arguments: {} } }, ['guest'], { callTool });
+        assert.strictEqual(bad.body.result.isError, true);
+        assert.match(bad.body.result.content[0].text, /^Invalid arguments for "container_logs"/);
+        const hidden = await rpc('tools/call', { name: 'call_tool', arguments: { name: 'restart_secret', arguments: { id: 'x' } } }, ['guest'], { callTool });
+        assert.strictEqual(hidden.body.result.isError, true);
+        assert.match(hidden.body.result.content[0].text, /^Unknown tool: restart_secret\./);
+        assert.deepStrictEqual(seen, [['container_logs', { id: 'x' }]]);
+        // A hidden tool called by its own name still works, through the same checks.
+        const direct = await rpc('tools/call', { name: 'container_logs', arguments: { id: 'y' } }, ['guest'], { callTool });
+        assert.strictEqual(direct.body.result.content[0].text, 'ran container_logs');
+    });
+
+    it('lets a registered tool named search_tools keep its name', async function () {
+        const reg = searchRegistry();
+        reg.search_tools = { description: 'Mine.', schema: { type: 'object', properties: {} }, timeoutMs: 5000, requiredValue: '' };
+        const callTool = async name => 'ran ' + name;
+        const list = await rpc('tools/list', {}, ['guest'], { tools: reg });
+        assert.deepStrictEqual(list.body.result.tools.map(t => t.name), ['list_containers', 'call_tool']);
+        const out = await rpc('tools/call', { name: 'search_tools', arguments: {} }, ['guest'], { tools: reg, callTool });
+        assert.strictEqual(out.body.result.content[0].text, 'ran search_tools');
+    });
+
+    it('leaves search_tools and call_tool unknown when the server has tool search off', async function () {
+        const out = await rpc('tools/call', { name: 'search_tools', arguments: { query: 'x' } }, ['guest'], { toolSearch: false });
+        assert.strictEqual(out.body.error.code, -32601);
+    });
+});

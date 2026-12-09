@@ -215,6 +215,9 @@ module.exports = function (RED) {
         node.registerMCPTool = function (name, description, schema, timeoutSec, requiredValue, ownerId, opts) {
             const validate = !(opts && opts.validate === false);
             const readOnly = opts && typeof opts.readOnly === 'boolean' ? opts.readOnly : undefined;
+            // With the server's tool search on, an always-listed tool stays in tools/list; the
+            // others are found with search_tools (lib/mcp-rpc.js).
+            const alwaysListed = !!(opts && opts.alwaysListed);
             // Said once, at registration: a keyword the validator does not check would otherwise
             // look like a constraint that holds.
             const unchecked = validate ? unsupportedKeywords(schema) : [];
@@ -243,7 +246,8 @@ module.exports = function (RED) {
                 requiredValue : requiredValue || '',
                 validate,
                 ownerId,
-                readOnly
+                readOnly,
+                alwaysListed
             };
             node.emit('tools-changed');
         };
@@ -343,6 +347,7 @@ module.exports = function (RED) {
             requiredClaim,
             requiredValue,
             requiredScope,
+            toolSearch : config.toolSearch === true,
             tools  : node.mcpRegisteredTools,
             status : s => node.status(s),
             callTool: (toolName, timeoutMs, args, claims) =>

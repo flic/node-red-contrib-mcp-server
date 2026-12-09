@@ -97,7 +97,7 @@ module.exports = function (RED) {
         const registered = [];
         function register(tool) {
             server.registerMCPTool(tool.name, tool.description, tool.inputSchema, 60,
-                tool.write ? writeValue : '', node.id, { readOnly: !tool.write });
+                tool.write ? writeValue : '', node.id, { readOnly: !tool.write, alwaysListed: config.alwaysListed === true });
             const listener = async ({ args, _mcpCallId, _mcpClaims }) => {
                 node.status({ fill: 'blue', shape: 'dot', text: tool.name });
                 const started = Date.now();

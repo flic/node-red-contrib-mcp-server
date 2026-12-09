@@ -315,6 +315,41 @@ one JSON-RPC message, every response one JSON body. `initialize`, `tools/list`, 
 This is the subset today's OAuth-capable MCP clients (e.g. Claude) actually use against a tools-only
 server. The advertised version is intentionally pinned rather than echoing the client's offer.
 
+### Tool search
+
+Off by default. A server with many tools costs every client their full definitions in every
+prompt. When **Tool search** is enabled on the MCP Server node, `tools/list` answers with only the
+tools marked **Listed: always** (a checkbox on each MCP In node, and one for all of an MCP Admin
+node's tools), plus two tools of the server's own:
+
+- **`search_tools({ query, names?, limit? })`** ranks the caller's tools by keyword (BM25 over
+  name, description and parameters, names weighted highest) and answers with each match's name,
+  description and input schema as text, so the client can build the arguments.
+- **`call_tool({ name, arguments })`** runs a tool found that way. It takes exactly the path of
+  `tools/call`: the per-tool access gate, the argument check against the schema, the timeout,
+  and `isError` when something is refused.
+
+Search only covers the tools the caller's access gates let through, so it reveals nothing that
+`tools/list` would not. A hidden tool called directly by its name in `tools/call` still works,
+through the same checks. If every tool the caller may see is listed always, nothing is hidden
+and `tools/list` is the plain list. A tool of your own named `search_tools` or `call_tool` keeps
+its name and wins over the built-in one.
+
+**The drawbacks are real, so leave it off unless a client needs it:**
+
+- The client sees one tool, `call_tool`, instead of the real ones. Per-tool approval in a client
+  (claude.ai, LibreChat) can then only approve `call_tool` as a whole, and hints such as
+  `readOnlyHint` no longer reach the client per tool.
+- The model needs an extra round trip (search, then call) for every tool not listed always, and
+  it has to put the schema it read as text into the right shape without the client's help.
+- claude.ai, Claude Code, LibreChat and Open WebUI already have tool search of their own, which
+  loads real definitions. They gain nothing from this and lose the points above.
+
+It is meant for clients without tool search of their own: a simple agent, a script, or a small
+model with a small context window. The protocol stays stateless (no sessions, no
+`notifications/tools/list_changed`), which is why the server cannot add the found tools to the
+client's list itself and hands out `call_tool` instead.
+
 ### Hostname filtering
 
 Off by default. When **Only serve requests for this hostname** is enabled, the node only answers

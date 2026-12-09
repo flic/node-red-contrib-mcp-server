@@ -36,6 +36,18 @@
         <small>Checked before the flow runs: types, required, enum, minimum/maximum, length, pattern, items, and <code>additionalProperties: false</code>. A caller sending text where the schema says integer gets an error, not a request built from it. Turn off only for a tool whose schema cannot describe what it takes.</small>
     </div>
 
+    <div class="form-row">
+        <label for="node-input-access"><i class="fa fa-pencil-square-o"></i> The tool</label>
+        <select id="node-input-access" style="width:calc(100% - 105px)">
+            <option value="">does not say whether it changes anything</option>
+            <option value="read">only reads</option>
+            <option value="write">changes something</option>
+        </select>
+    </div>
+    <div class="form-tips" style="margin-left:105px; margin-bottom:8px;">
+        <small>Told to flow-side consumers such as an agent's MCP Client, whose list of approved tools starts with the ones that only read. Not a gate: use <b>Tool access</b> below for that.</small>
+    </div>
+
     <hr style="margin:12px 0">
 
     <div class="form-row">
@@ -87,6 +99,10 @@
     it. <b>Parameters</b> is a JSON-Schema object describing the call arguments (becomes
     <code>msg.payload</code>'s shape). <b>Timeout</b> is how long the flow has to reach an
     <code>mcp-out</code> before the client is told the call timed out.</p>
+    <p><b>The tool</b> says whether it only reads or changes something. It is not a gate: it is
+    told to flow-side consumers, such as an agent's MCP Client in
+    <code>node-red-contrib-agents</code>, whose list of approved tools starts with the ones that
+    only read. Left unsaid, a consumer treats the tool as one that may change things.</p>
     <p><b>Tool access</b> gates this one tool. Leave it empty and the tool is reachable by anyone
     who clears the MCP Server node's own <b>Server access</b> gate; set a comma-separated list and
     the caller's claim must additionally contain at least one of those values. The claim
@@ -110,6 +126,7 @@
             timeout      : { value: 30 },
             requiredValue: { value: '' },
             validateArgs : { value: true },
+            access       : { value: '' },
             exposeClaims : { value: false }
         },
         inputs    : 0,

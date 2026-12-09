@@ -29,8 +29,10 @@ module.exports = function (RED) {
 
         // On unless switched off: arguments not matching the schema are refused before this flow
         // runs. Older nodes, saved without the field, get it on too.
+        // What the tool does, when the node says: 'read' or 'write'. Older nodes say nothing.
+        const readOnly = config.access === 'read' ? true : config.access === 'write' ? false : undefined;
         mcpServer.registerMCPTool(toolName, config.description, schema, timeoutSec, requiredValue, node.id,
-            { validate: config.validateArgs !== false });
+            { validate: config.validateArgs !== false, readOnly });
 
         const exposeClaims = config.exposeClaims === true;
 

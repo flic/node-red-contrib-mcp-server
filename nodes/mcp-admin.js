@@ -97,7 +97,7 @@ module.exports = function (RED) {
         const registered = [];
         function register(tool) {
             server.registerMCPTool(tool.name, tool.description, tool.inputSchema, 60,
-                tool.write ? writeValue : '', node.id);
+                tool.write ? writeValue : '', node.id, { readOnly: !tool.write });
             const listener = async ({ args, _mcpCallId, _mcpClaims }) => {
                 node.status({ fill: 'blue', shape: 'dot', text: tool.name });
                 const started = Date.now();
@@ -116,6 +116,15 @@ module.exports = function (RED) {
             if (groups[group]) GROUPS[group].forEach(register);
         }
         node.status({ fill: 'green', shape: 'dot', text: registered.length + ' tools' });
+
+        // This node's tools alone, for a flow-side consumer that wants Node-RED administration and
+        // nothing else the server holds (an agent's MCP Client in node-red-contrib-agents). The
+        // same in-process path as MCP Call: no gate, since editing flows is full control already.
+        const mine = new Set(registered.map(r => r.name));
+        node.listTools = opts => server.listTools(Object.assign({}, opts, { ownerId: node.id }));
+        node.callTool = (name, args, claims) => mine.has(name)
+            ? server.callTool(name, args, claims)
+            : Promise.resolve({ ok: false, code: -32601, message: 'Unknown tool: ' + name });
 
         // How these tools fit together, told on connect. A server holding only these needs no
         // instructions of its own.

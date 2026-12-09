@@ -17,7 +17,12 @@ function load(config) {
     server.id = 'srv';
     server.resourceUrl = 'https://mcp-nodered.example.com/mcp';
     server.tools = {}; server.answers = {}; server.instructions = {};
-    server.registerMCPTool = (name, description, schema, timeout, requiredValue) => { server.tools[name] = { requiredValue }; };
+    server.registerMCPTool = (name, description, schema, timeout, requiredValue, ownerId, opts) => {
+        server.tools[name] = { requiredValue, ownerId, readOnly: opts && opts.readOnly };
+    };
+    server.listTools = opts => Object.keys(server.tools)
+        .filter(n => !(opts && opts.ownerId) || server.tools[n].ownerId === opts.ownerId).map(name => ({ name }));
+    server.callTool = async name => ({ ok: true, text: 'called ' + name });
     server.unregisterMCPTool = name => { delete server.tools[name]; };
     server.resolveMCPCall = (id, content) => { server.answers[id] = JSON.parse(content); };
     server.setInstructions = (owner, text) => { server.instructions[owner] = text; };
@@ -52,6 +57,18 @@ describe('MCP Admin node', function () {
         assert.strictEqual(server.tools.list_flows.requiredValue, '');
         assert.strictEqual(server.tools.patch_nodes.requiredValue, 'ops');
         assert.ok(server.instructions.adm.startsWith('These tools administer the Node-RED instance "Hemma"'));
+        cleanup();
+    });
+
+    it('says which tools only read, and offers its own tools alone in-process', async function () {
+        const { node, server, cleanup } = load({ groupFlows: true });
+        assert.strictEqual(server.tools.list_flows.readOnly, true);
+        assert.strictEqual(server.tools.patch_nodes.readOnly, false);
+        server.tools.someone_else = { ownerId: 'in1' };
+        const names = node.listTools({ meta: true }).map(t => t.name);
+        assert.ok(names.includes('list_flows') && !names.includes('someone_else'));
+        assert.deepStrictEqual(await node.callTool('list_flows', {}, null), { ok: true, text: 'called list_flows' });
+        assert.strictEqual((await node.callTool('someone_else', {}, null)).code, -32601);
         cleanup();
     });
 

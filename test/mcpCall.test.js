@@ -106,6 +106,21 @@ describe('mcp-server callTool', function () {
         assert.deepStrictEqual(node.listTools().find(t => t.name === 'open').inputSchema,
                                { type: 'object', properties: { q: { type: 'string' } } });
     });
+
+    it('lists the owner and whether a tool only reads when asked for metadata, and one owner\'s tools alone', function () {
+        const node = loadServer({});
+        let changes = 0;
+        node.on('tools-changed', () => { changes++; });
+        node.registerMCPTool('read_it',  'R', {}, 30, '', 'adm', { readOnly: true });
+        node.registerMCPTool('write_it', 'W', {}, 30, '', 'adm', { readOnly: false });
+        node.registerMCPTool('unsaid',   'U', {}, 30, '', 'in1');
+        assert.deepStrictEqual(node.listTools({ meta: true }).map(t => [t.name, t.ownerId, t.readOnly]),
+            [['read_it', 'adm', true], ['write_it', 'adm', false], ['unsaid', 'in1', undefined]]);
+        assert.ok(!('ownerId' in node.listTools()[0]), 'the plain list keeps the tools/list shape');
+        assert.deepStrictEqual(node.listTools({ ownerId: 'adm' }).map(t => t.name), ['read_it', 'write_it']);
+        node.unregisterMCPTool('unsaid', 'in1');
+        assert.strictEqual(changes, 4);
+    });
 });
 
 describe('mcp-call', function () {

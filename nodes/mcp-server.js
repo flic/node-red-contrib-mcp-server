@@ -209,8 +209,12 @@ module.exports = function (RED) {
 
         // opts.validate: false lets a tool take arguments its schema does not describe; every
         // tool's arguments are checked against its schema otherwise (lib/schema.js).
+        // opts.readOnly: true when the tool only reads, false when it changes something; left out
+        // when the registering node does not say. Reported by listTools({ meta: true }), where an
+        // agent's list of approved tools starts from the ones that only read.
         node.registerMCPTool = function (name, description, schema, timeoutSec, requiredValue, ownerId, opts) {
             const validate = !(opts && opts.validate === false);
+            const readOnly = opts && typeof opts.readOnly === 'boolean' ? opts.readOnly : undefined;
             // Said once, at registration: a keyword the validator does not check would otherwise
             // look like a constraint that holds.
             const unchecked = validate ? unsupportedKeywords(schema) : [];
@@ -238,8 +242,10 @@ module.exports = function (RED) {
                 timeoutMs     : (timeoutSec || 30) * 1000,   // NaN/0 → default, not an instant timeout
                 requiredValue : requiredValue || '',
                 validate,
-                ownerId
+                ownerId,
+                readOnly
             };
+            node.emit('tools-changed');
         };
 
         node.unregisterMCPTool = function (name, ownerId) {
@@ -249,6 +255,7 @@ module.exports = function (RED) {
             if (!entry) return;
             if (ownerId !== undefined && entry.ownerId !== undefined && entry.ownerId !== ownerId) return;
             delete node.mcpRegisteredTools[name];
+            node.emit('tools-changed');
         };
 
         // One call in flight, resolved by the matching mcp-out or abandoned on timeout. A node
@@ -288,7 +295,20 @@ module.exports = function (RED) {
 
         // What this server offers, in the shape tools/list uses. The gate allows everything
         // because the flow path does — listing less than mcp-call can call would be a lie.
-        node.listTools = () => visibleTools(node.mcpRegisteredTools, { allows: () => true });
+        // opts.meta adds what a flow-side consumer (an agent's tool list) needs beyond that: which
+        // node registered the tool, and whether it only reads. opts.ownerId keeps one node's tools.
+        node.listTools = function (opts) {
+            const tools = visibleTools(node.mcpRegisteredTools, { allows: () => true });
+            const owner = opts && opts.ownerId;
+            const kept = owner ? tools.filter(t => node.mcpRegisteredTools[t.name].ownerId === owner) : tools;
+            if (!(opts && opts.meta)) return kept;
+            return kept.map(t => {
+                const entry = node.mcpRegisteredTools[t.name];
+                const out = Object.assign({}, t, { ownerId: entry.ownerId });
+                if (entry.readOnly !== undefined) out.readOnly = entry.readOnly;
+                return out;
+            });
+        };
 
         node.resolveMCPCall = function (callId, content) {
             const pending = node.mcpPendingCalls[callId];

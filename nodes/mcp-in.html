@@ -50,7 +50,7 @@
     <div class="form-row">
         <label for="node-input-alwaysListed"><i class="fa fa-thumb-tack"></i> Listed</label>
         <input type="checkbox" id="node-input-alwaysListed" style="display:inline-block; width:auto; vertical-align:top;">
-        <label for="node-input-alwaysListed" style="width:auto;">always, also when the server uses tool search</label>
+        <label for="node-input-alwaysListed" style="width:auto;">always</label>
     </div>
 
     <hr style="margin:12px 0">
@@ -108,10 +108,10 @@
     told to flow-side consumers, such as an agent's MCP Client in
     <code>node-red-contrib-agents</code>, whose list of approved tools starts with the ones that
     only read. Left unsaid, a consumer treats the tool as one that may change things.</p>
-    <p><b>Listed always</b>: when the MCP Server has <b>Tool search</b> on, only tools marked this way
+    <p><b>Listed: always</b>: when the MCP Server has <b>Tool search</b> on, only tools marked this way
     are in <code>tools/list</code>; the others are found with <code>search_tools</code> and called
     with <code>call_tool</code>. Mark the few tools a client needs nearly every time. Without tool
-    search on the server it does nothing.</p>
+    search on the server it does nothing: every tool is listed.</p>
     <p><b>Tool access</b> gates this one tool. Leave it empty and the tool is reachable by anyone
     who clears the MCP Server node's own <b>Server access</b> gate; set a comma-separated list and
     the caller's claim must additionally contain at least one of those values. The claim

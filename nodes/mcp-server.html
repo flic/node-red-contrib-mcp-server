@@ -48,10 +48,7 @@
             <div class="form-row">
                 <label for="node-config-input-toolSearch" style="width:150px"><i class="fa fa-search"></i> Tool search</label>
                 <input type="checkbox" id="node-config-input-toolSearch" style="display:inline-block; width:auto; vertical-align:top;">
-                <label for="node-config-input-toolSearch" style="width:auto;">list only the tools marked <i>Always listed</i>; the rest through <code>search_tools</code> and <code>call_tool</code></label>
-            </div>
-            <div class="form-tips" style="margin-left:150px; margin-bottom:8px;">
-                <small>For clients without tool search of their own. Claude, LibreChat and Open WebUI have it, and with this on they see only <code>call_tool</code> for the hidden tools: their per-tool approval and the tools' read/write marks no longer apply. See the help.</small>
+                <label for="node-config-input-toolSearch" style="width:auto;">list only the tools marked <i>Always listed</i></label>
             </div>
         </div>
 
@@ -141,8 +138,9 @@
     its tools register here like any <code>mcp-in</code>, behind the same gates.</p>
     <h3>Tool search</h3>
     <p>A server with many tools costs a client tokens on every model call. With <b>Tool search</b>
-    on, <code>tools/list</code> offers only the tools whose node is marked <b>Always listed</b>, plus
-    two of the server's own: <code>search_tools</code> (keyword search over names, descriptions and
+    on, <code>tools/list</code> offers only the tools whose node is marked <b>Always listed</b>
+    (<b>Listed: always</b> on MCP In and MCP Admin). The rest are left out of the list and reached
+    through two tools of the server's own: <code>search_tools</code> (keyword search over names, descriptions and
     parameters; answers each tool's name, description and input schema) and <code>call_tool</code>
     (<code>{ name, arguments }</code>). <code>call_tool</code> goes through exactly the gates and
     argument checks a direct call does, and a search never shows a tool the caller's gates hide.</p>

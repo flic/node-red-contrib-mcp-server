@@ -61,7 +61,7 @@
     <div class="form-row">
         <label for="node-input-alwaysListed"><i class="fa fa-thumb-tack"></i> Listed</label>
         <input type="checkbox" id="node-input-alwaysListed" style="display:inline-block; width:auto; vertical-align:top;">
-        <label for="node-input-alwaysListed" style="width:auto;">always, also when the server uses tool search</label>
+        <label for="node-input-alwaysListed" style="width:auto;">always</label>
     </div>
 
     <hr style="margin:12px 0">
@@ -82,9 +82,9 @@
     connecting clients how the tools are meant to be used together, so the server needs no
     instructions of its own.</p>
 
-    <p><b>Listed always</b>: when the MCP Server has <b>Tool search</b> on, this node's tools stay in
+    <p><b>Listed: always</b>: when the MCP Server has <b>Tool search</b> on, this node's tools stay in
     <code>tools/list</code>; otherwise they are found with <code>search_tools</code> and called with
-    <code>call_tool</code>.</p>
+    <code>call_tool</code>. Without tool search on the server it does nothing: every tool is listed.</p>
 
     <h3>How writes work</h3>
     <p>Every change reads the flows with their revision, changes a copy, validates it, snapshots

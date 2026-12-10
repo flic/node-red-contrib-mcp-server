@@ -315,6 +315,11 @@ one JSON-RPC message, every response one JSON body. `initialize`, `tools/list`, 
 This is the subset today's OAuth-capable MCP clients (e.g. Claude) actually use against a tools-only
 server. The advertised version is intentionally pinned rather than echoing the client's offer.
 
+A tool whose node says whether it only reads carries `annotations: { readOnlyHint }` in
+`tools/list`: every MCP Admin tool, and an MCP In tool with **The tool** set to *only reads* or
+*changes something*. Clients use the hint to decide what needs a person's approval. A tool that says
+nothing gets no annotations, which MCP reads as "may change something".
+
 ### Tool search
 
 Off by default. A server with many tools costs every client their full definitions in every

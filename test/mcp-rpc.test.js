@@ -200,6 +200,8 @@ describe('lib/mcp-rpc tool search', function () {
     it('lists the always-listed tools, search_tools and call_tool', async function () {
         const out = await rpc('tools/list', {}, ['guest']);
         assert.deepStrictEqual(out.body.result.tools.map(t => t.name), ['list_containers', 'search_tools', 'call_tool']);
+        // search_tools only reads; what call_tool does depends on the tool it calls
+        assert.deepStrictEqual(out.body.result.tools.map(t => t.annotations), [undefined, { readOnlyHint: true }, undefined]);
         const init = await rpc('initialize', {}, ['guest']);
         assert.match(init.body.result.instructions, /found with search_tools and called with call_tool\.$/);
     });

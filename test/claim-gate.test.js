@@ -190,6 +190,17 @@ describe('lib/claim-gate visibleTools', function () {
         assert.strictEqual(open.description, 'open tool');
     });
 
+    it('says whether a tool only reads as MCP\'s readOnlyHint, and nothing for a tool that does not say', function () {
+        const tools = visibleTools({
+            read  : { description: 'r', schema: {}, requiredValue: '', readOnly: true },
+            write : { description: 'w', schema: {}, requiredValue: '', readOnly: false },
+            quiet : { description: 'q', schema: {}, requiredValue: '' }
+        }, gate({}));
+        assert.deepStrictEqual(tools.map(t => [t.name, t.annotations]),
+            [['read', { readOnlyHint: true }], ['write', { readOnlyHint: false }], ['quiet', undefined]]);
+        assert.ok(!('annotations' in tools[2]));
+    });
+
     it('wraps a bare properties map, and a missing schema, into an object schema', function () {
         const tools = visibleTools(registry, gate({ groups: ['media', 'nope'] }));
         const byName = Object.fromEntries(tools.map(t => [t.name, t]));

@@ -1,6 +1,6 @@
 {
   "name": "@frtnbach/node-red-contrib-mcp-server",
-  "version": "3.5.0",
+  "version": "4.0.0",
   "description": "Generic Model Context Protocol (MCP) server nodes for Node-RED: expose flows as MCP tools behind an OAuth-protected endpoint, and administer Node-RED itself over MCP with a dedicated admin node.",
   "keywords": [
     "node-red",
@@ -25,16 +25,14 @@
   "files": [
     "nodes/",
     "lib/",
-    "plugins/",
-    "resources/",
     "examples/",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "eslint nodes lib plugins resources test scripts examples-src && mocha \"test/**/*.test.js\" && node --test examples-src/sl/lib.test.js",
+    "test": "eslint nodes lib test scripts examples-src && mocha \"test/**/*.test.js\" && node --test examples-src/sl/lib.test.js",
     "test:announce": "node --env-file=.env scripts/bsky-announce.js",
-    "lint": "eslint nodes lib plugins resources test scripts examples-src"
+    "lint": "eslint nodes lib test scripts examples-src"
   },
   "engines": {
     "node": ">=22"
@@ -46,11 +44,7 @@
       "ftb-mcp-in": "nodes/mcp-in.js",
       "ftb-mcp-out": "nodes/mcp-out.js",
       "ftb-mcp-call": "nodes/mcp-call.js",
-      "ftb-mcp-admin": "nodes/mcp-admin.js",
-      "ftb-mcp-legacy": "nodes/legacy.js"
-    },
-    "plugins": {
-      "ftb-mcp-migrate": "plugins/migrate.js"
+      "ftb-mcp-admin": "nodes/mcp-admin.js"
     }
   },
   "dependencies": {

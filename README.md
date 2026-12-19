@@ -13,11 +13,11 @@ Requires Node-RED 4.0 or later on Node.js 22 or later.
 > **New type names.** Every node type now carries an `ftb-` prefix (`ftb-mcp-server`,
 > `ftb-mcp-in`, `ftb-mcp-out`, `ftb-mcp-call`): the bare `mcp-*` names collide with other
 > packages in the flow library, and two packages registering one type cannot be installed side
-> by side. The palette labels are unchanged. Flows written for 2.x keep running — the old names
-> are still registered, without an editor definition, so the editor shows those nodes as
-> unknown and cannot edit them — and the editor offers to **convert** them in one click when it
-> finds any. The conversion changes only the type; ids, wires, settings and stored credentials
-> carry over. **4.0.0 removes the old names**, so convert before then.
+> by side. The palette labels are unchanged. 3.x still registered the old names and offered to
+> convert them in the editor; **4.0.0 has removed both**. A flow that still names `mcp-server`,
+> `mcp-in`, `mcp-out` or `mcp-call` does not start: convert it with 3.x first, or change the
+> `type` of those nodes in the flow's JSON to the `ftb-` name (ids, wires, settings and stored
+> credentials carry over).
 >
 > **Admin tools moved.** `get_flow`/`deploy_flow` and the server node's Admin tab are gone, as
 > is `Allow admin tools` on `mcp-call`. Node-RED administration is now the
@@ -75,9 +75,15 @@ Palette names first, with the node type (what flow JSON says) in brackets.
   that does not match is refused with the reason (switchable per node with **Validate**). They
   are still **caller input**: a string the schema allows can hold anything, so escape it before
   use in shell commands, file paths, URLs or queries.
-- **MCP Out** (`ftb-mcp-out`) — resolves a pending tool call. Wire the end of your flow here with
-  `msg._mcpCallId` intact (from the originating MCP In message) and `msg.payload` set to
-  the result.
+- **MCP Out** (`ftb-mcp-out`) — sends to the client whose call a message belongs to. Wire the end of
+  your flow here with `msg._mcpCallId` intact (from the originating MCP In message) and
+  `msg.payload` set to the result. The call is found by that id alone, whatever MCP In and MCP
+  Server it came in through, so the node has no server to choose (4.0.0; a node saved with one
+  keeps it, unused). **Send** *a status line* instead tells the client how the call is going
+  before the answer: `msg.payload` goes as a `notifications/progress` line. Wire an LLM-Agent's
+  status output there, so the one who asked can follow which tools it uses. Only a client that sent
+  a `progressToken` and accepts `text/event-stream` hears it (see [Protocol](#protocol)); anything
+  else is dropped quietly.
 - **MCP Call** (`ftb-mcp-call`) — the back door into your own tools: calls the MCP In nodes deployed in
   *this* Node-RED directly, from a flow. It is not an MCP client and reaches no server
   elsewhere. Send `{ "tool": "<name>", "args": { ... } }`, or `{ "list": true }` to get the
@@ -320,16 +326,53 @@ A client whose provider does not resolve metadata documents needs a client id re
 
 ### Protocol
 
-The endpoint speaks MCP protocol version `2024-11-05` over plain HTTP POST — every request is
-one JSON-RPC message, every response one JSON body. `initialize`, `tools/list`, `tools/call` and
-`ping` are supported; there is no SSE/streaming `GET` channel and no server-initiated messages.
-This is the subset today's OAuth-capable MCP clients (e.g. Claude) actually use against a tools-only
-server. The advertised version is intentionally pinned rather than echoing the client's offer.
+Since 4.0.0 the endpoint speaks MCP `2026-07-28` and the older `2025-11-25`, `2025-06-18`,
+`2025-03-26` and `2024-11-05` on the same route, over plain HTTP POST. It keeps no sessions, which
+is what `2026-07-28` asks for anyway.
 
-A tool whose node says whether it only reads carries `annotations: { readOnlyHint }` in
-`tools/list`: every MCP Admin tool, and an MCP In tool with **The tool** set to *only reads* or
-*changes something*. Clients use the hint to decide what needs a person's approval. A tool that says
-nothing gets no annotations, which MCP reads as "may change something".
+- **2026-07-28:** a request with `_meta["io.modelcontextprotocol/protocolVersion"]` is served as this
+  revision. `server/discover` answers the supported versions, `capabilities`, the instructions and
+  `serverInfo` (in `_meta`). Every result carries `resultType: "complete"` and the server in `_meta`,
+  and `tools/list` is a cacheable result (`ttlMs: 0`, `cacheScope: "private"`: it follows the caller's
+  claims and every deploy). The headers `MCP-Protocol-Version`, `Mcp-Method` and, for `tools/call`,
+  `Mcp-Name` must match the body (400, `-32020`); another version is 400 with `-32022` and the
+  supported list; a request without `clientCapabilities` is 400 with `-32602`; an unknown method is
+  404 with `-32601`.
+- **Older versions:** `initialize` answers with the client's version when it is one of them, else
+  `2025-11-25`. Later requests are checked against `MCP-Protocol-Version` (400 for one it does not
+  know); without it `2025-03-26` is assumed.
+- **Both:** `initialize` (older), `server/discover` (2026), `tools/list`, `tools/call` and `ping`.
+  Notifications are accepted with 202. GET and DELETE get 405: there is no stream to open and no
+  session to end. A request with an `Origin` header that is not the Server URL's origin,
+  `https://claude.ai`, `https://claude.com` or one of **Allowed origins** gets 403. A client that
+  closes the connection cancels its call: the call waiting for MCP Out is let go at once.
+- **Tools:** `tools/list` is in name order. An MCP In with a **Title** lists it as `title`, the name
+  people see. An unknown tool is a protocol error with `-32602`; arguments that do not fit the schema
+  are a tool result with `isError`, which the model can read and correct.
+
+One exception to plain JSON (3.6.0): a `tools/call` whose `_meta` holds a `progressToken`, from a client that
+accepts `text/event-stream`, is answered as a stream once an **MCP Out** set to *a status line*
+sends a line for it — each line a `notifications/progress` with the token, a rising `progress` and the text as
+`message`, then the answer, all as `event: message`. A call with no line stays one JSON body.
+Claude (claude.ai and Claude Code through its connectors) sends both, measured 2026-12-19, but claude.ai
+did not show the lines. A reverse
+proxy must pass `text/event-stream` unbuffered; Caddy does by default.
+
+MCP's tool hints go in `annotations` in `tools/list`, each only when the node says:
+
+| Node says | Hint |
+|---|---|
+| MCP In **The tool**: *only reads* | `readOnlyHint: true` |
+| *adds something* | `readOnlyHint: false`, `destructiveHint: false` |
+| *changes or removes something* | `readOnlyHint: false`, `destructiveHint: true` |
+| *the same call twice makes no further difference* | `idempotentHint` (only for a tool that changes something) |
+| **It reaches**: *only systems of our own* / *the open world* | `openWorldHint: false` / `true` |
+
+Every MCP Admin tool carries them too: the reading ones `readOnlyHint: true`, the writing ones
+`destructiveHint` and `idempotentHint` by what they do (`add_nodes` and `create_flow` only add), all
+`openWorldHint: false`. Clients use them to decide what needs a person's approval and which answers
+may carry text written by others. A hint left out means MCP's default: may change, may destroy, not
+idempotent, open world.
 
 ### Tool search
 

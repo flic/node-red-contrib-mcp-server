@@ -179,7 +179,7 @@ describe('lib/claim-gate visibleTools', function () {
 
     it('lists only the tools the gate permits', function () {
         assert.deepStrictEqual(visibleTools(registry, gate({ groups: ['media'] })).map(t => t.name),
-            ['open', 'gated']);
+            ['gated', 'open']);
         assert.deepStrictEqual(visibleTools(registry, gate({ groups: ['guest'] })).map(t => t.name),
             ['open']);
     });
@@ -197,8 +197,23 @@ describe('lib/claim-gate visibleTools', function () {
             quiet : { description: 'q', schema: {}, requiredValue: '' }
         }, gate({}));
         assert.deepStrictEqual(tools.map(t => [t.name, t.annotations]),
-            [['read', { readOnlyHint: true }], ['write', { readOnlyHint: false }], ['quiet', undefined]]);
-        assert.ok(!('annotations' in tools[2]));
+            [['quiet', undefined], ['read', { readOnlyHint: true }], ['write', { readOnlyHint: false }]]);
+        assert.ok(!('annotations' in tools[0]));
+    });
+
+    it('adds destructiveHint and idempotentHint for a tool that changes something, and openWorldHint (4.0.0)', function () {
+        const tools = visibleTools({
+            add    : { description: 'a', schema: {}, requiredValue: '', readOnly: false, destructive: false, idempotent: false, openWorld: false },
+            remove : { description: 'r', schema: {}, requiredValue: '', readOnly: false, destructive: true, idempotent: true },
+            // destructive and idempotent mean nothing for a tool that only reads: not sent
+            search : { description: 's', schema: {}, requiredValue: '', readOnly: true, destructive: true, idempotent: true, openWorld: true },
+            web    : { description: 'w', schema: {}, requiredValue: '', openWorld: true }
+        }, gate({}));
+        assert.deepStrictEqual(tools.map(t => [t.name, t.annotations]), [
+            ['add', { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }],
+            ['remove', { readOnlyHint: false, destructiveHint: true, idempotentHint: true }],
+            ['search', { readOnlyHint: true, openWorldHint: true }],
+            ['web', { openWorldHint: true }]]);
     });
 
     it('wraps a bare properties map, and a missing schema, into an object schema', function () {

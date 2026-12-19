@@ -34,7 +34,7 @@ describe('lib/mcp-rpc initialize', function () {
         assert.strictEqual(out.status, 200);
         assert.deepStrictEqual(out.headers, { 'Cache-Control': 'no-store' });
         assert.strictEqual(out.body.result.serverInfo.version, '9.9.9');
-        assert.strictEqual(out.body.result.instructions, 'Available tools: open, gated.');
+        assert.strictEqual(out.body.result.instructions, 'Available tools: gated, open.');
     });
 
     it('prefixes configured instructions and hides gated tools from unqualified callers', async function () {
@@ -51,9 +51,9 @@ describe('lib/mcp-rpc initialize', function () {
 });
 
 describe('lib/mcp-rpc protocol plumbing', function () {
-    it('acks notifications/initialized with a bodyless 204', async function () {
+    it('accepts notifications/initialized with a bodyless 202', async function () {
         const out = await handleRpc({ method: 'notifications/initialized' }, claims([]), deps());
-        assert.strictEqual(out.status, 204);
+        assert.strictEqual(out.status, 202);
         assert.strictEqual(out.body, undefined);
     });
 
@@ -147,10 +147,10 @@ describe('lib/mcp-rpc tools/call', function () {
         assert.deepStrictEqual(JSON.parse(out.body.result.content[0].text), { error: 'Tool timed out: open' });
     });
 
-    it('returns -32601 for unknown tools, including prototype-chain names', async function () {
+    it('returns -32602 for unknown tools, including prototype-chain names', async function () {
         for (const name of ['missing', '__proto__', 'constructor', 'hasOwnProperty']) {
             const out = await call(name, { claims: claims([]), deps: deps() });
-            assert.strictEqual(out.body.error && out.body.error.code, -32601, name);
+            assert.strictEqual(out.body.error && out.body.error.code, -32602, name);
         }
     });
 });
@@ -201,18 +201,18 @@ describe('lib/mcp-rpc tool search', function () {
         const out = await rpc('tools/list', {}, ['guest']);
         assert.deepStrictEqual(out.body.result.tools.map(t => t.name), ['list_containers', 'search_tools', 'call_tool']);
         // search_tools only reads; what call_tool does depends on the tool it calls
-        assert.deepStrictEqual(out.body.result.tools.map(t => t.annotations), [undefined, { readOnlyHint: true }, undefined]);
+        assert.deepStrictEqual(out.body.result.tools.map(t => t.annotations), [undefined, { readOnlyHint: true, openWorldHint: false }, undefined]);
         const init = await rpc('initialize', {}, ['guest']);
         assert.match(init.body.result.instructions, /found with search_tools and called with call_tool\.$/);
     });
 
     it('is the plain list when off, or when nothing is hidden', async function () {
         const off = await rpc('tools/list', {}, ['guest'], { toolSearch: false });
-        assert.deepStrictEqual(off.body.result.tools.map(t => t.name), ['list_containers', 'container_logs']);
+        assert.deepStrictEqual(off.body.result.tools.map(t => t.name), ['container_logs', 'list_containers']);
         const reg = searchRegistry();
         reg.container_logs.alwaysListed = true;
         const all = await rpc('tools/list', {}, ['guest'], { tools: reg });
-        assert.deepStrictEqual(all.body.result.tools.map(t => t.name), ['list_containers', 'container_logs']);
+        assert.deepStrictEqual(all.body.result.tools.map(t => t.name), ['container_logs', 'list_containers']);
     });
 
     it('finds tools with their schema, never one the caller may not see', async function () {
@@ -253,6 +253,102 @@ describe('lib/mcp-rpc tool search', function () {
 
     it('leaves search_tools and call_tool unknown when the server has tool search off', async function () {
         const out = await rpc('tools/call', { name: 'search_tools', arguments: { query: 'x' } }, ['guest'], { toolSearch: false });
-        assert.strictEqual(out.body.error.code, -32601);
+        assert.strictEqual(out.body.error.code, -32602);
+    });
+});
+
+describe('lib/mcp-rpc protocol versions (4.0.0)', function () {
+    const M = 'io.modelcontextprotocol/';
+    const modernMeta = extra => Object.assign({ [M + 'protocolVersion']: '2026-07-28', [M + 'clientCapabilities']: {},
+        [M + 'clientInfo']: { name: 'c', version: '1' } }, extra);
+    const headersFor = (method, name, version = '2026-07-28') => Object.assign({ 'mcp-protocol-version': version, 'mcp-method': method },
+        name !== undefined ? { 'mcp-name': name } : {});
+    const modern = (method, params, hdrs) => handleRpc({ jsonrpc: '2.0', id: 3, method,
+        params: Object.assign({}, params, { _meta: modernMeta(params && params._meta) }) },
+    claims(['media']), deps({ instructions: 'Server text.' }), { headers: hdrs || headersFor(method, params && params.name) });
+
+    it('answers initialize with the client\'s version when it is one of the older ones, else 2025-11-25', async function () {
+        const init = v => handleRpc({ id: 1, method: 'initialize', params: { protocolVersion: v } }, claims([]), deps());
+        assert.strictEqual((await init('2025-06-18')).body.result.protocolVersion, '2025-06-18');
+        assert.strictEqual((await init('2024-11-05')).body.result.protocolVersion, '2024-11-05');
+        assert.strictEqual((await init('2026-07-28')).body.result.protocolVersion, '2025-11-25');
+        assert.strictEqual((await init('1.0')).body.result.protocolVersion, '2025-11-25');
+        assert.ok(!('resultType' in (await init('2025-11-25')).body.result));
+    });
+
+    it('describes the server with server/discover, uncached and private', async function () {
+        const out = await modern('server/discover', {});
+        assert.strictEqual(out.status, 200);
+        const r = out.body.result;
+        assert.strictEqual(r.resultType, 'complete');
+        assert.deepStrictEqual(r.supportedVersions, ['2026-07-28', '2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
+        assert.deepStrictEqual(r.capabilities, { tools: {} });
+        assert.strictEqual(r.instructions, 'Server text. Available tools: gated, open.');
+        assert.deepStrictEqual([r.ttlMs, r.cacheScope], [0, 'private']);
+        assert.deepStrictEqual(r._meta[M + 'serverInfo'], { name: 'test-server', version: '9.9.9' });
+    });
+
+    it('marks modern results complete, with the server, and tools/list as a cacheable result; ping too', async function () {
+        const list = (await modern('tools/list', {})).body.result;
+        assert.deepStrictEqual([list.resultType, list.ttlMs, list.cacheScope], ['complete', 0, 'private']);
+        assert.deepStrictEqual(list.tools.map(t => t.name), ['gated', 'open']);
+        const call = (await modern('tools/call', { name: 'open', arguments: {} })).body.result;
+        assert.strictEqual(call.resultType, 'complete');
+        assert.ok(!('ttlMs' in call));
+        assert.strictEqual((await modern('ping', {})).body.result.resultType, 'complete');
+    });
+
+    it('refuses mismatched or missing headers with 400 and -32020', async function () {
+        const cases = [
+            ['tools/list', {}, { 'mcp-method': 'tools/list' }, /MCP-Protocol-Version header value missing/],
+            ['tools/list', {}, headersFor('tools/call'), /Mcp-Method header value 'tools\/call'/],
+            ['tools/call', { name: 'open' }, headersFor('tools/call', 'gated'), /Mcp-Name header value 'gated' does not match body value 'open'/],
+            ['tools/call', { name: 'open' }, headersFor('tools/call'), /Mcp-Name header value missing/],
+            ['tools/list', {}, headersFor('tools/list', undefined, '2025-11-25'), /MCP-Protocol-Version header value '2025-11-25'/]
+        ];
+        for (const [method, params, hdrs, msg] of cases) {
+            const out = await modern(method, params, hdrs);
+            assert.strictEqual(out.status, 400, String(msg));
+            assert.strictEqual(out.body.error.code, -32020);
+            assert.match(out.body.error.message, msg);
+            assert.ok(out.problem);
+        }
+    });
+
+    it('refuses a modern version it does not have with -32022 and the supported list, and a request without capabilities', async function () {
+        const out = await handleRpc({ id: 1, method: 'tools/list', params: { _meta: { [M + 'protocolVersion']: '2099-01-01', [M + 'clientCapabilities']: {} } } },
+            claims([]), deps(), { headers: { 'mcp-protocol-version': '2099-01-01', 'mcp-method': 'tools/list' } });
+        assert.deepStrictEqual([out.status, out.body.error.code, out.body.error.data.requested], [400, -32022, '2099-01-01']);
+        assert.ok(out.body.error.data.supported.includes('2026-07-28'));
+        const bare = await handleRpc({ id: 1, method: 'tools/list', params: { _meta: { [M + 'protocolVersion']: '2026-07-28' } } },
+            claims([]), deps(), { headers: headersFor('tools/list') });
+        assert.deepStrictEqual([bare.status, bare.body.error.code], [400, -32602]);
+    });
+
+    it('refuses an older-era request that names 2026-07-28 or a version it does not know, and assumes one when none is named', async function () {
+        const legacy = hdrs => handleRpc({ id: 1, method: 'tools/list' }, claims([]), deps(), { headers: hdrs });
+        assert.deepStrictEqual([(await legacy({ 'mcp-protocol-version': '2026-07-28' })).status, (await legacy({ 'mcp-protocol-version': '2026-07-28' })).body.error.code], [400, -32602]);
+        assert.strictEqual((await legacy({ 'mcp-protocol-version': '1999-01-01' })).status, 400);
+        assert.strictEqual((await legacy({ 'mcp-protocol-version': '2025-06-18' })).status, 200);
+        assert.strictEqual((await legacy({})).status, 200);
+        assert.ok(!('resultType' in (await legacy({})).body.result));
+    });
+
+    it('answers an unknown method with 404 in 2026-07-28 and as before in the older versions; notifications with 202', async function () {
+        const out = await modern('resources/list', {});
+        assert.deepStrictEqual([out.status, out.body.error.code], [404, -32601]);
+        const old = await handleRpc({ id: 1, method: 'resources/list' }, claims([]), deps());
+        assert.deepStrictEqual([old.status, old.body.error.code], [200, -32601]);
+        const note = await handleRpc({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { _meta: modernMeta() } },
+            claims([]), deps(), { headers: { 'mcp-protocol-version': '2026-07-28' } });
+        assert.deepStrictEqual([note.status, note.body], [202, undefined]);
+    });
+
+    it('lists a tool\'s title before its description, when it has one', async function () {
+        const out = await handleRpc({ id: 1, method: 'tools/list' }, claims([]), deps({ tools: {
+            natverk: { title: 'Nätverk', description: 'n', schema: { type: 'object', properties: {} }, requiredValue: '' },
+            resor: { description: 'r', schema: { type: 'object', properties: {} }, requiredValue: '' } } }));
+        assert.deepStrictEqual(out.body.result.tools.map(t => Object.keys(t)), [['name', 'title', 'description', 'inputSchema'], ['name', 'description', 'inputSchema']]);
+        assert.strictEqual(out.body.result.tools[0].title, 'Nätverk');
     });
 });

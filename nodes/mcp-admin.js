@@ -97,7 +97,10 @@ module.exports = function (RED) {
         const registered = [];
         function register(tool) {
             server.registerMCPTool(tool.name, tool.description, tool.inputSchema, 60,
-                tool.write ? writeValue : '', node.id, { readOnly: !tool.write, alwaysListed: config.alwaysListed === true });
+                tool.write ? writeValue : '', node.id, { readOnly: !tool.write, alwaysListed: config.alwaysListed === true,
+                    // MCP's other hints (4.0.0): a Node-RED's own flows are a closed system.
+                    destructive: tool.write ? tool.destructive !== false : undefined,
+                    idempotent: tool.write ? tool.idempotent === true : undefined, openWorld: false });
             const listener = async ({ args, _mcpCallId, _mcpClaims }) => {
                 node.status({ fill: 'blue', shape: 'dot', text: tool.name });
                 const started = Date.now();

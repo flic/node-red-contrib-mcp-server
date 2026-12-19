@@ -12,6 +12,10 @@
         <input type="text" id="node-input-toolName" placeholder="my_tool" style="width:calc(100% - 105px)">
     </div>
     <div class="form-row">
+        <label for="node-input-title"><i class="fa fa-font"></i> Title</label>
+        <input type="text" id="node-input-title" placeholder="My tool (optional: the name people see)" style="width:calc(100% - 105px)">
+    </div>
+    <div class="form-row">
         <label for="node-input-description"><i class="fa fa-comment"></i> Description</label>
         <textarea id="node-input-description" rows="3" style="width:calc(100% - 105px);" placeholder="Describe what this tool does so the model knows when to use it."></textarea>
     </div>
@@ -41,11 +45,25 @@
         <select id="node-input-access" style="width:calc(100% - 105px)">
             <option value="">does not say whether it changes anything</option>
             <option value="read">only reads</option>
-            <option value="write">changes something</option>
+            <option value="add">adds something, never changes or removes what is there</option>
+            <option value="write">changes or removes something</option>
+        </select>
+    </div>
+    <div class="form-row mcp-in-writes">
+        <label>&nbsp;</label>
+        <input type="checkbox" id="node-input-idempotent" style="display:inline-block; width:auto; vertical-align:top;">
+        <label for="node-input-idempotent" style="width:auto;">the same call twice makes no further difference</label>
+    </div>
+    <div class="form-row">
+        <label for="node-input-world"><i class="fa fa-globe"></i> It reaches</label>
+        <select id="node-input-world" style="width:calc(100% - 105px)">
+            <option value="">does not say (counts as the open world)</option>
+            <option value="closed">only systems of our own</option>
+            <option value="open">the open world: the web, mail, text others wrote</option>
         </select>
     </div>
     <div class="form-tips" style="margin-left:105px; margin-bottom:8px;">
-        <small>Published as MCP's <code>readOnlyHint</code> in <code>tools/list</code>, and told to flow-side consumers such as an agent's MCP Client: its list of approved tools starts with the ones that only read, and the others are suggested for a person's confirmation. Not a gate: use <b>Tool access</b> below for that.</small>
+        <small>Published as MCP's tool hints in <code>tools/list</code> (<code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code>, <code>openWorldHint</code>), and told to flow-side consumers such as an agent's MCP Client: it approves the tools that only read from the start, suggests confirmation for those that may change or remove something, and marks answers from the open world as text to read, not to obey. Not a gate: use <b>Tool access</b> below for that.</small>
     </div>
     <div class="form-row">
         <label for="node-input-alwaysListed"><i class="fa fa-thumb-tack"></i> Listed</label>
@@ -94,7 +112,7 @@
         <b>Expose JWT claims</b> is on. Calls over HTTP have none: use <code>msg.jwtClaims</code>.</li>
     </ul>
     <p>Wire the rest of the flow to do the actual work, then finish with an <code>mcp-out</code>
-    node pointed at the <em>same</em> MCP Server. <code>msg._mcpCallId</code> must reach that
+    node, which finds the call by its id. <code>msg._mcpCallId</code> must reach that
     <code>mcp-out</code> unchanged — if a function node rebuilds <code>msg</code> from scratch
     instead of mutating/returning the original, carry this property over explicitly, or the
     call can never be resolved and the caller sees a timeout.</p>
@@ -102,15 +120,30 @@
     that arrives with a given <code>_mcpCallId</code> resolves the call; any later one for the
     same id is silently dropped.</p>
     <p><b>Tool name</b> must be unique among the tools on the same MCP Server; it's the literal
-    name the model calls. <b>Description</b> is shown to the model and is the main signal it
+    name the model calls. <b>Title</b> (optional) is the name people see in the client, e.g.
+    <em>Nätverk</em> for <code>natverk</code>; the client shows the tool name without one. <b>Description</b> is shown to the model and is the main signal it
     uses to decide when to invoke this tool — be specific about what it does and when to use
     it. <b>Parameters</b> is a JSON-Schema object describing the call arguments (becomes
     <code>msg.payload</code>'s shape). <b>Timeout</b> is how long the flow has to reach an
     <code>mcp-out</code> before the client is told the call timed out.</p>
-    <p><b>The tool</b> says whether it only reads or changes something. It is not a gate: it is
-    told to flow-side consumers, such as an agent's MCP Client in
-    <code>node-red-contrib-agents</code>, whose list of approved tools starts with the ones that
-    only read. Left unsaid, a consumer treats the tool as one that may change things.</p>
+    <p><b>The tool</b> and <b>It reaches</b> are MCP's tool hints. They are not a gate; they tell
+    a client what to expect:</p>
+    <ul>
+        <li><em>only reads</em>: <code>readOnlyHint: true</code>.</li>
+        <li><em>adds something</em>: <code>readOnlyHint: false</code>, <code>destructiveHint: false</code>.
+        A reminder created, a line added to a list.</li>
+        <li><em>changes or removes something</em>: <code>readOnlyHint: false</code>,
+        <code>destructiveHint: true</code>. A light turned off, a file overwritten.</li>
+        <li><em>the same call twice makes no further difference</em> (for a tool that changes
+        something): <code>idempotentHint</code>. Setting the volume to 20 is; raising it by 5 is not.</li>
+        <li><em>It reaches</em>: <code>openWorldHint</code>. <em>Only systems of our own</em> for a
+        closed system such as the house's lights; <em>the open world</em> when the answer can carry
+        text written by others, such as a web page or a mail.</li>
+    </ul>
+    <p>Left unsaid, MCP counts a tool as one that may change and destroy things and that reaches the
+    open world. An agent's MCP Client in <code>node-red-contrib-agents</code> approves the tools that
+    only read from the start, suggests a person's confirmation for those that may change or remove
+    something, and marks answers from the open world as text to read, not instructions.</p>
     <p><b>Listed: always</b>: when the MCP Server has <b>Tool search</b> on, only tools marked this way
     are in <code>tools/list</code>; the others are found with <code>search_tools</code> and called
     with <code>call_tool</code>. Mark the few tools a client needs nearly every time. Without tool
@@ -132,6 +165,7 @@
             name         : { value: '' },
             mcpServer    : { value: '', type: 'ftb-mcp-server', required: true },
             toolName     : { value: '', required: true },
+            title        : { value: '' },
             description  : { value: '' },
             inputSchema  : { value: '' },
             topic        : { value: '' },
@@ -139,6 +173,8 @@
             requiredValue: { value: '' },
             validateArgs : { value: true },
             access       : { value: '' },
+            idempotent   : { value: false },
+            world        : { value: '' },
             alwaysListed : { value: false },
             exposeClaims : { value: false }
         },
@@ -151,6 +187,14 @@
             // On unless switched off — also for a node saved before the field existed, which the
             // editor would otherwise show unchecked, and save as off the next time it is opened.
             $('#node-input-validateArgs').prop('checked', this.validateArgs !== false);
+
+            // Idempotent means something only for a tool that changes things.
+            function showWrites() {
+                var a = $('#node-input-access').val();
+                $('.mcp-in-writes').toggle(a === 'add' || a === 'write');
+            }
+            $('#node-input-access').on('change', showWrites);
+            showWrites();
 
             // Show the selected server's actual claim name in the Tool access tip — the values
             // typed here are values *of that claim*, and it is configured on a different node.

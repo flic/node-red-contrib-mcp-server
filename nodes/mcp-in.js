@@ -29,10 +29,18 @@ module.exports = function (RED) {
 
         // On unless switched off: arguments not matching the schema are refused before this flow
         // runs. Older nodes, saved without the field, get it on too.
-        // What the tool does, when the node says: 'read' or 'write'. Older nodes say nothing.
-        const readOnly = config.access === 'read' ? true : config.access === 'write' ? false : undefined;
+        // What the tool does, when the node says: 'read', 'add' (changes, never destroys) or 'write'
+        // (may change or remove). Older nodes say nothing, or 'write' for "changes something",
+        // which MCP's default destructiveHint already read as destructive. Where it reaches:
+        // 'closed' or 'open'; unsaid, MCP counts the open world (4.0.0).
+        const access = config.access;
+        const readOnly = access === 'read' ? true : access === 'add' || access === 'write' ? false : undefined;
+        const destructive = access === 'add' ? false : access === 'write' ? true : undefined;
+        const idempotent = readOnly === false ? config.idempotent === true : undefined;
+        const openWorld = config.world === 'open' ? true : config.world === 'closed' ? false : undefined;
         mcpServer.registerMCPTool(toolName, config.description, schema, timeoutSec, requiredValue, node.id,
-            { validate: config.validateArgs !== false, readOnly, alwaysListed: config.alwaysListed === true });
+            { validate: config.validateArgs !== false, readOnly, destructive, idempotent, openWorld,
+                alwaysListed: config.alwaysListed === true, title: config.title || '' });
 
         const exposeClaims = config.exposeClaims === true;
 

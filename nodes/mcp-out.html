@@ -4,27 +4,38 @@
         <input type="text" id="node-input-name" placeholder="Name">
     </div>
     <div class="form-row">
-        <label for="node-input-mcpServer"><i class="fa fa-server"></i> MCP Server</label>
-        <input type="text" id="node-input-mcpServer">
+        <label for="node-input-send"><i class="fa fa-reply"></i> Send</label>
+        <select id="node-input-send" style="width:70%">
+            <option value="answer">the answer: the call is done</option>
+            <option value="status">a status line: the call goes on</option>
+        </select>
     </div>
-    <div class="form-row">
+    <div class="form-row mcp-out-answer">
         <label for="node-input-emptyMessage"><i class="fa fa-comment-o"></i> Empty response</label>
         <input type="text" id="node-input-emptyMessage" placeholder="No results found.">
     </div>
 </script>
 
 <script type="text/html" data-help-name="ftb-mcp-out">
-    <p>Resolves a pending tool call started by an <code>mcp-in</code> node, sending the
-    result back to the waiting MCP client. This is a terminal node — it has no output.</p>
-    <p>The input message must carry <code>msg._mcpCallId</code> unchanged from the
-    <code>mcp-in</code> node that started the call, and this node's <b>MCP Server</b> must be
-    the <em>same</em> config node as that <code>mcp-in</code>'s. If either doesn't match, the
-    call can never be found and resolved — the caller eventually sees a timeout, and this node
-    logs an error if <code>_mcpCallId</code> is missing entirely.</p>
-    <p><code>msg.payload</code> is converted to the tool result based on its shape:</p>
+    <p>Sends to the MCP client whose tool call a message belongs to: the call's answer, or a
+    status line about how it is going. The call is found by <code>msg._mcpCallId</code>, whatever
+    <code>MCP In</code> and MCP Server it came in through, so one MCP Out can serve them all.</p>
+    <h3>Inputs</h3>
+    <dl class="message-properties">
+        <dt>_mcpCallId <span class="property-type">string</span></dt>
+        <dd>Unchanged from the <code>MCP In</code> that started the call. If a function node builds
+        a new <code>msg</code>, carry it over.</dd>
+        <dt>payload <span class="property-type">any</span></dt>
+        <dd>The answer or the line; see below.</dd>
+    </dl>
+    <h3>Send: the answer</h3>
+    <p>Answers the call and ends it. The first answer wins; a later one for the same call, or one
+    for a call that timed out or that the client gave up, finds nothing waiting (status
+    <em>no call waiting</em>). A message without <code>_mcpCallId</code> is an error.
+    <code>msg.payload</code> becomes the tool result by its shape:</p>
     <ul>
         <li>empty (<code>null</code>/<code>undefined</code>/<code>''</code>/<code>[]</code>) — replaced with
-        <b>Empty response</b> below (or <code>msg.emptyMessage</code>, if set, as a per-message override).</li>
+        <b>Empty response</b> (or <code>msg.emptyMessage</code>, if set, as a per-message override).</li>
         <li>array — passed through as-is as the MCP <code>content</code> array, e.g. for
         image/media results. Every element must then be a valid MCP content block
         (<code>{"type":"text","text":...}</code>, <code>{"type":"image",...}</code>, …) — a plain
@@ -33,9 +44,18 @@
         <li>string — sent as-is.</li>
         <li>object — sent as a JSON string.</li>
     </ul>
-    <p>No timeout handling is needed here — if this node never receives the matching message,
-    the <code>mcp-in</code> node's own <b>Timeout</b> setting eventually fails the call on the
-    client's behalf.</p>
+    <p>No timeout handling is needed here: the <code>MCP In</code> node's own <b>Timeout</b> fails
+    a call that is never answered.</p>
+    <h3>Send: a status line</h3>
+    <p>Sends <code>msg.payload</code> (a string, at most 500 characters; anything else as JSON) as
+    MCP's <code>notifications/progress</code>, before the answer. Wire an LLM-Agent's status output
+    here, for example, so the one who asked can follow which tools the agent uses. Only a client that
+    asks for progress hears it: it sends a <code>progressToken</code> with its call and accepts
+    <code>text/event-stream</code>. Its answer then comes as a stream, opened with the first line.
+    Whether and how the client shows the text is up to the client. A message without
+    <code>_mcpCallId</code>, for a call already answered, or for a client that did not ask is dropped
+    quietly, so the node can sit on a path that MCP is only one source of. The status counts the
+    lines sent.</p>
 </script>
 
 <script type="text/javascript">
@@ -44,13 +64,19 @@
         color: '#b3b3ff',
         defaults  : {
             name        : { value: '' },
-            mcpServer   : { value: '', type: 'ftb-mcp-server', required: true },
+            send        : { value: 'answer' },
             emptyMessage: { value: 'No results found.' }
         },
         inputs    : 1,
         outputs   : 0,
         icon      : 'font-awesome/fa-sign-in',
         paletteLabel: 'MCP Out',
-        label     : function () { return this.name || 'MCP Out'; }
+        label     : function () { return this.name || (this.send === 'status' ? 'MCP Out: status' : 'MCP Out'); },
+        oneditprepare: function () {
+            if (!this.send) $('#node-input-send').val('answer');
+            function show() { $('.mcp-out-answer').toggle($('#node-input-send').val() !== 'status'); }
+            $('#node-input-send').on('change', show);
+            show();
+        }
     });
 </script>

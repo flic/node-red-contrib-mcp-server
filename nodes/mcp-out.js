@@ -1,23 +1,39 @@
+'use strict';
+// MCP Out: answers the tool call a message belongs to, or tells its client how the call is going.
+// The call is found by msg._mcpCallId alone (lib/pending-calls, 4.0.0), whatever MCP Server it came
+// in through, so one MCP Out serves every MCP In and the node has no server to choose. A node saved
+// with one (before 4.0.0) keeps it in its config, unused.
+//   Send "answer"  — the tool's result; the call is done. A message without _mcpCallId is an error.
+//   Send "status"  — a line as notifications/progress, before the answer (3.6.0's MCP Progress).
+//                    Dropped quietly without _mcpCallId, for a call already answered, or for a
+//                    client that did not ask, so the node can sit on a path MCP is one source of.
+
+const pendingCalls = require('../lib/pending-calls');
+
 module.exports = function (RED) {
 
     function McpOut(config) {
         RED.nodes.createNode(this, config);
         const node = this;
+        const status = config.send === 'status';
+        let sent = 0;
+        let timer = null;
+        const idle = () => node.status(status ? {} : { fill: 'grey', shape: 'ring', text: 'idle' });
+        const later = (ms, fn) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+        idle();
 
-        const mcpServer = RED.nodes.getNode(config.mcpServer);
-        if (!mcpServer) {
-            node.error('No MCP server configured');
-            node.status({ fill: 'red', shape: 'ring', text: 'no MCP server' });
-            return;
-        }
-
-        node.status({ fill: 'grey', shape: 'ring', text: 'idle' });
-
-        node.on('input', function (msg) {
+        function answer(msg) {
             const callId = msg._mcpCallId;
             if (!callId) {
-                node.error('msg._mcpCallId is missing');
+                node.error('msg._mcpCallId is missing', msg);
                 node.status({ fill: 'red', shape: 'dot', text: 'missing _mcpCallId' });
+                return;
+            }
+            const server = pendingCalls.serverOf(callId);
+            if (!server) {
+                // Timed out, cancelled by the client, or answered already: nothing waits for it.
+                node.status({ fill: 'yellow', shape: 'ring', text: 'no call waiting' });
+                later(3000, idle);
                 return;
             }
             const payload = msg.payload;
@@ -32,10 +48,29 @@ module.exports = function (RED) {
                     ? payload
                     : (typeof payload === 'string' ? payload : JSON.stringify(payload));
             }
-            mcpServer.resolveMCPCall(callId, content);
+            server.resolveMCPCall(callId, content);
             node.status({ fill: 'green', shape: 'dot', text: 'responded' });
-            setTimeout(() => node.status({ fill: 'grey', shape: 'ring', text: 'idle' }), 1000);
+            later(1000, idle);
+        }
+
+        function progress(msg) {
+            const callId = msg._mcpCallId;
+            const text = typeof msg.payload === 'string' ? msg.payload.trim()
+                : msg.payload === undefined || msg.payload === null ? '' : JSON.stringify(msg.payload);
+            const server = text ? pendingCalls.serverOf(callId) : undefined;
+            if (server && typeof server.progressMCPCall === 'function' && server.progressMCPCall(callId, text)) {
+                sent += 1;
+                node.status({ fill: 'blue', shape: 'dot', text: 'sent ' + sent });
+                later(5000, () => { sent = 0; idle(); });
+            }
+        }
+
+        node.on('input', function (msg, send, done) {
+            if (status) progress(msg); else answer(msg);
+            if (done) done();
         });
+
+        node.on('close', function () { clearTimeout(timer); });
     }
 
     RED.nodes.registerType('ftb-mcp-out', McpOut);

@@ -13,6 +13,7 @@ const { requiredScopeChallenge, advertisedScopes,
         gateReadsClaim }             = require('../lib/claim-gate');
 const { buildProtectedResourceMetadata } = require('../lib/oauth-discovery');
 const { unsupportedKeywords, invalidPatterns } = require('../lib/schema');
+const pendingCalls                   = require('../lib/pending-calls');
 
 function httpGet(url, headers) {
     return new Promise((resolve, reject) => {
@@ -50,6 +51,44 @@ function removeRoute(RED, method, path, ownerId) {
         return !(layer.route.stack || []).some(l =>
             l.handle && l.handle._mcpOwner !== undefined && l.handle._mcpOwner === ownerId);
     });
+}
+
+// The progress stream of one HTTP request, or null when the request did not ask for progress.
+// { send(text) → false once the client is gone, started(), end(body) }.
+const PROGRESS_MAX_CHARS = 500;
+function progressStream(req, res) {
+    const body = req.body || {};
+    const params = body.params || {};
+    const token = params._meta && params._meta.progressToken;
+    const accept = String((req.headers && req.headers.accept) || '');
+    if (body.method !== 'tools/call' || !(typeof token === 'string' || typeof token === 'number')) return null;
+    if (!/text\/event-stream/i.test(accept)) return null;
+    let started = false;
+    let closed = false;
+    let step = 0;
+    if (typeof res.on === 'function') res.on('close', () => { closed = true; });
+    const event = data => res.write('event: message\ndata: ' + JSON.stringify(data) + '\n\n');
+    return {
+        send(text) {
+            if (closed || res.writableEnded) return false;
+            if (!started) {
+                started = true;
+                res.status(200);
+                res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+                if (typeof res.flushHeaders === 'function') res.flushHeaders();
+            }
+            step += 1;
+            const message = String(text).slice(0, PROGRESS_MAX_CHARS);
+            event({ jsonrpc: '2.0', method: 'notifications/progress', params: { progressToken: token, progress: step, message } });
+            return true;
+        },
+        started: () => started,
+        end(answer) {
+            if (closed || res.writableEnded) return;
+            if (answer !== undefined) event(answer);
+            res.end();
+        }
+    };
 }
 
 module.exports = function (RED) {
@@ -218,6 +257,10 @@ module.exports = function (RED) {
         node.registerMCPTool = function (name, description, schema, timeoutSec, requiredValue, ownerId, opts) {
             const validate = !(opts && opts.validate === false);
             const readOnly = opts && typeof opts.readOnly === 'boolean' ? opts.readOnly : undefined;
+            // MCP's other hints (4.0.0), each only when the node says: destructive and idempotent
+            // describe a tool that changes something, openWorld whether it reaches beyond a closed
+            // system (the web, mail, text others wrote).
+            const flag = k => opts && typeof opts[k] === 'boolean' ? opts[k] : undefined;
             // With the server's tool search on, an always-listed tool stays in tools/list; the
             // others are found with search_tools (lib/mcp-rpc.js).
             const alwaysListed = !!(opts && opts.alwaysListed);
@@ -250,7 +293,12 @@ module.exports = function (RED) {
                 validate,
                 ownerId,
                 readOnly,
-                alwaysListed
+                destructive   : flag('destructive'),
+                idempotent    : flag('idempotent'),
+                openWorld     : flag('openWorld'),
+                alwaysListed,
+                // opts.title (4.0.0): the name people see, e.g. "Nätverk" for natverk.
+                title         : opts && typeof opts.title === 'string' && opts.title.trim() ? opts.title.trim() : undefined
             };
             node.emit('tools-changed');
         };
@@ -270,14 +318,31 @@ module.exports = function (RED) {
         // same path and two copies of this would drift.
         // meta.caller: who asks, as a flow-side caller names them (an agent's conversation caller);
         // MCP In with Expose claims puts it in msg.caller. The HTTP route has none.
+        // meta.onProgress(text): where an MCP Progress node's lines for this call go (3.6.0) — the
+        // HTTP route's stream to a client that asked for progress; absent, the lines are dropped.
         node.dispatchMCPCall = function (name, timeoutMs, args, claims, meta) {
             return new Promise((resolve, reject) => {
                 const callId = crypto.randomBytes(16).toString('hex');
                 const timer  = setTimeout(() => {
                     delete node.mcpPendingCalls[callId];
+                    pendingCalls.remove(callId);
                     reject(new Error('timeout'));
                 }, timeoutMs);
-                node.mcpPendingCalls[callId] = { resolve, reject, timer };
+                node.mcpPendingCalls[callId] = { resolve, reject, timer,
+                    progress: meta && typeof meta.onProgress === 'function' ? meta.onProgress : null };
+                pendingCalls.add(callId, node);
+                // meta.signal: the HTTP caller went away (4.0.0). Its call is let go; a later MCP Out
+                // for it finds nothing and is ignored.
+                if (meta && meta.signal) {
+                    const cancel = () => {
+                        if (!node.mcpPendingCalls[callId]) return;
+                        clearTimeout(timer);
+                        delete node.mcpPendingCalls[callId];
+                        pendingCalls.remove(callId);
+                        reject(new Error('cancelled'));
+                    };
+                    if (meta.signal.aborted) cancel(); else meta.signal.addEventListener('abort', cancel, { once: true });
+                }
                 const caller = meta && meta.caller !== undefined && meta.caller !== null && String(meta.caller) ? String(meta.caller) : undefined;
                 node.emit('mcp_tool_' + name, { args, _mcpCallId: callId, _mcpClaims: claims, _mcpCaller: caller });
             });
@@ -320,11 +385,20 @@ module.exports = function (RED) {
             });
         };
 
+        // A line about a call in flight, from MCP Progress. True when it went to a client that asked
+        // for progress; false for a call that is done, unknown, or whose client did not ask.
+        node.progressMCPCall = function (callId, text) {
+            const pending = node.mcpPendingCalls[callId];
+            if (!pending || !pending.progress) return false;
+            try { return pending.progress(String(text)) !== false; } catch { return false; }
+        };
+
         node.resolveMCPCall = function (callId, content) {
             const pending = node.mcpPendingCalls[callId];
             if (!pending) return;
             clearTimeout(pending.timer);
             delete node.mcpPendingCalls[callId];
+            pendingCalls.remove(callId);
             pending.resolve(content);
         };
 
@@ -360,21 +434,63 @@ module.exports = function (RED) {
                 node.dispatchMCPCall(toolName, timeoutMs, args, claims)
         };
 
+        // Origin (4.0.0): a request that names an origin must name one of these, against DNS
+        // rebinding (2025-11-25: "If the Origin header is present and invalid, servers MUST respond
+        // with HTTP 403 Forbidden"). Requests without one — servers, native clients — pass.
+        const allowedOrigins = new Set(['https://claude.ai', 'https://claude.com']
+            .concat(String(config.allowedOrigins || '').split(',').map(o => o.trim().replace(/\/$/, '')).filter(Boolean)));
+        try { if (publicBase) allowedOrigins.add(new URL(publicBase).origin); } catch { /* no server URL */ }
+        const refusedOrigins = new Set();
+        const originOk = (req, res) => {
+            const origin = req.headers && req.headers.origin;
+            if (!origin || allowedOrigins.has(String(origin).replace(/\/$/, ''))) return true;
+            if (!refusedOrigins.has(origin)) {
+                refusedOrigins.add(origin);
+                node.warn('Refused a request from origin ' + origin + ' (403); add it to Allowed origins if it is yours.');
+            }
+            res.status(403).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Origin not allowed' } });
+            return false;
+        };
+
         node.log('mcp-server registering route: POST ' + mcpRoutePath);
         RED.httpNode.post(mcpRoutePath, ownedHostFilter, rateLimit('mcp', 300), maxBody(1024 * 1024),
             jsonBody(1024 * 1024), async (req, res) => {
+            if (!originOk(req, res)) return;
             const claims = await requireBearer(req, res);
             if (!claims) return;
-            const out = await handleRpc(req.body, claims, rpcDeps);
+            // A client that goes away cancels its call (2026-07-28: closing the response stream is
+            // cancellation): the call waiting for MCP Out is let go at once, instead of at its timeout.
+            // No answer can reach it anyway — this server keeps no stream to resume.
+            const gone = new AbortController();
+            if (typeof res.on === 'function') res.on('close', () => { if (!res.writableFinished) gone.abort(); });
+            // Progress (3.6.0): a tools/call with _meta.progressToken from a client that accepts
+            // text/event-stream may hear notifications/progress before its answer. The answer
+            // becomes a stream only when the first line comes; a call without any stays plain JSON.
+            const stream = progressStream(req, res);
+            const deps = Object.assign({}, rpcDeps, {
+                callTool: (toolName, timeoutMs, args, cl) => node.dispatchMCPCall(toolName, timeoutMs, args, cl,
+                    { onProgress: stream ? stream.send : undefined, signal: gone.signal })
+            });
+            const out = await handleRpc(req.body, claims, deps, { headers: req.headers || {} });
+            if (out.problem) node.warn('Refused an MCP request (' + out.status + '): ' + out.problem);
+            if (gone.signal.aborted) return;
+            if (stream && stream.started()) return stream.end(out.body);
             if (out.headers) res.set(out.headers);
             res.status(out.status);
             return out.body !== undefined ? res.json(out.body) : res.send('');
         });
 
+        // No stream to open with GET and no session to end with DELETE: 405, as both 2025-11-25 and
+        // 2026-07-28 allow.
+        const notAllowed = (_req, res) => { res.set('Allow', 'POST'); res.status(405).send(''); };
+        RED.httpNode.get(mcpRoutePath, ownedHostFilter, rateLimit('mcp', 300), notAllowed);
+        RED.httpNode.delete(mcpRoutePath, ownedHostFilter, rateLimit('mcp', 300), notAllowed);
+
         node.status({ fill: 'green', shape: 'dot', text: mcpRoutePath });
 
         node.on('close', function () {
-            for (const [, pending] of Object.entries(node.mcpPendingCalls)) {
+            for (const [callId, pending] of Object.entries(node.mcpPendingCalls)) {
+                pendingCalls.remove(callId);
                 clearTimeout(pending.timer);
                 pending.reject(new Error('MCP server closing'));
             }
@@ -382,6 +498,8 @@ module.exports = function (RED) {
             auth.clearCache();
             for (const p of resourceMetadataPaths) { removeRoute(RED, 'get', p, node.id); }
             removeRoute(RED, 'post', mcpRoutePath, node.id);
+            removeRoute(RED, 'get', mcpRoutePath, node.id);
+            removeRoute(RED, 'delete', mcpRoutePath, node.id);
             registry.release(node.id);
         });
     }

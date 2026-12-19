@@ -23,6 +23,7 @@ function loadServer(config) {
         httpNode: {
             get : (p) => routes.push('GET ' + p),
             post: (p, ...chain) => { routes.push('POST ' + p); handlers[p] = chain[chain.length - 1]; },
+            delete: (p) => routes.push('DELETE ' + p),
             _router: { stack: [] }
         },
         settings: { httpAdminRoot: '/' }
@@ -39,14 +40,16 @@ function loadServer(config) {
         const res = { set() { return res; }, status() { return res; }, json: b => resolve(b), send: () => resolve(undefined) };
         handlers[route]({ headers: { authorization: 'Bearer dbg' }, body }, res);
     });
-    return { node, routes, warnings, call };
+    return { node, routes, warnings, call, handler: route => handlers[route] };
 }
 
 describe('MCP Server path', function () {
     it('serves /mcp/<path>, with both well-known forms', function () {
         const { routes, warnings } = loadServer({ path: 'tools' });
         assert.deepStrictEqual(routes.sort(), [
+            'DELETE /mcp/tools',
             'GET /.well-known/oauth-protected-resource/mcp/tools',
+            'GET /mcp/tools',
             'GET /mcp/tools/.well-known/oauth-protected-resource',
             'POST /mcp/tools']);
         assert.ok(!warnings.some(w => w.includes('hostname filtering')), warnings.join('\n'));
@@ -55,7 +58,9 @@ describe('MCP Server path', function () {
     it('serves /mcp itself when the path is empty, and warns without hostname filtering', function () {
         const { routes, warnings } = loadServer({ path: '' });
         assert.deepStrictEqual(routes.sort(), [
+            'DELETE /mcp',
             'GET /.well-known/oauth-protected-resource/mcp',
+            'GET /mcp',
             'GET /mcp/.well-known/oauth-protected-resource',
             'POST /mcp']);
         assert.ok(warnings.some(w => w.includes('without hostname filtering')), warnings.join('\n'));
@@ -87,7 +92,8 @@ describe('MCP Servers sharing a path', function () {
         const RED = {
             nodes: { createNode(node, cfg) { node.id = cfg.id; }, registerType: (n, fn) => { RED.ctor = fn; } },
             httpNode: { get: (p, ...chain) => stack.push({ m: 'GET', p, chain }),
-                        post: (p, ...chain) => stack.push({ m: 'POST', p, chain }), _router: { stack: [] } },
+                        post: (p, ...chain) => stack.push({ m: 'POST', p, chain }),
+                        delete: (p, ...chain) => stack.push({ m: 'DELETE', p, chain }), _router: { stack: [] } },
             settings: { httpAdminRoot: '/' }
         };
         delete require.cache[require.resolve(SERVER)];
@@ -216,5 +222,193 @@ describe('lib/admin/api localEndpoint', function () {
 
     it('follows Node-RED onto https', function () {
         assert.strictEqual(localEndpoint({ https: { key: 'k', cert: 'c' } }).protocol, 'https');
+    });
+});
+
+describe('MCP Server progress (3.6.0)', function () {
+    // A response that records what a stream writes, or the one JSON answer.
+    function response() {
+        const r = new EventEmitter();
+        Object.assign(r, { statusCode: 200, headers: {}, chunks: [], json: null, writableEnded: false,
+            status(c) { r.statusCode = c; return r; }, set(h) { Object.assign(r.headers, h); return r; },
+            flushHeaders() {}, write(c) { r.chunks.push(c); }, end() { r.writableEnded = true; r.emit('done'); },
+            send() { r.emit('done'); } });
+        r.json = b => { r.body = b; r.emit('done'); };
+        return r;
+    }
+    function setup() {
+        const loaded = loadServer({ path: 'x' });
+        const { node } = loaded;
+        node.registerMCPTool('ask', 'Ask', { type: 'object', properties: {} }, 5, '', 'in1');
+        // The flow: two lines, then the answer.
+        node.on('mcp_tool_ask', msg => {
+            const lines = msg.args.lines || [];
+            for (const l of lines) node.progressMCPCall(msg._mcpCallId, l);
+            setImmediate(() => node.resolveMCPCall(msg._mcpCallId, 'done'));
+        });
+        return loaded;
+    }
+    const post = (route, body, accept, res) => new Promise(resolve => {
+        res.once('done', resolve);
+        loadedHandlers.handler(route)({ headers: { authorization: 'Bearer dbg', accept }, body }, res);
+    });
+    let loadedHandlers;
+    const events = r => r.chunks.map(c => JSON.parse(/^event: message\ndata: (.*)\n\n$/s.exec(c)[1]));
+
+    it('streams the lines as notifications/progress, then the answer, to a client that asks', async function () {
+        const loaded = setup();
+        loadedHandlers = { handler: route => loaded.handler(route) };
+        const res = response();
+        await post('/mcp/x', { jsonrpc: '2.0', id: 7, method: 'tools/call',
+            params: { name: 'ask', arguments: { lines: ['Använder a', 'Använder b'] }, _meta: { progressToken: 42 } } },
+        'application/json, text/event-stream', res);
+        assert.strictEqual(res.headers['Content-Type'], 'text/event-stream');
+        const ev = events(res);
+        assert.deepStrictEqual(ev.slice(0, 2).map(e => [e.method, e.params.progressToken, e.params.progress, e.params.message]),
+            [['notifications/progress', 42, 1, 'Använder a'], ['notifications/progress', 42, 2, 'Använder b']]);
+        assert.strictEqual(ev[2].id, 7);
+        assert.deepStrictEqual(ev[2].result.content, [{ type: 'text', text: 'done' }]);
+        assert.ok(res.writableEnded);
+    });
+
+    it('answers with plain JSON when no line comes, the client sends no token, or does not accept a stream', async function () {
+        const loaded = setup();
+        loadedHandlers = { handler: route => loaded.handler(route) };
+        const call = (args, meta, accept) => { const res = response(); return post('/mcp/x', { jsonrpc: '2.0', id: 1, method: 'tools/call',
+            params: Object.assign({ name: 'ask', arguments: args }, meta ? { _meta: meta } : {}) }, accept, res).then(() => res); };
+        for (const res of [await call({}, { progressToken: 't' }, 'application/json, text/event-stream'),
+            await call({ lines: ['x'] }, null, 'application/json, text/event-stream'),
+            await call({ lines: ['x'] }, { progressToken: 't' }, 'application/json')]) {
+            assert.strictEqual(res.chunks.length, 0);
+            assert.deepStrictEqual(res.body.result.content, [{ type: 'text', text: 'done' }]);
+        }
+    });
+
+    it('drops a line for a call that is done, unknown, or from a flow-side caller', async function () {
+        const { node } = setup();
+        assert.strictEqual(node.progressMCPCall('nope', 'x'), false);
+        const result = await node.callTool('ask', { lines: ['x'] }, null, {});
+        assert.deepStrictEqual(result, { ok: true, text: 'done' });
+    });
+});
+
+describe('MCP Out (4.0.0)', function () {
+    const NODE = path.join(__dirname, '..', 'nodes', 'mcp-out.js');
+    const pendingCalls = require('../lib/pending-calls');
+    function make(config) {
+        let ctor = null;
+        const RED = { nodes: { createNode(n, c) { n.id = c.id; }, registerType: (t, fn) => { ctor = fn; } } };
+        delete require.cache[require.resolve(NODE)];
+        require(NODE)(RED);
+        const n = new EventEmitter();
+        n.errors = [];
+        n.status = s => { n._status = s; }; n.error = e => n.errors.push(e);
+        ctor.call(n, Object.assign({ id: 'o1' }, config));
+        return n;
+    }
+    it('answers the call on whatever server it came in through, with no server of its own', async function () {
+        const a = loadServer({ id: 'sa', path: 'a' }).node;
+        const b = loadServer({ id: 'sb', path: 'b' }).node;
+        for (const s of [a, b]) {
+            s.registerMCPTool('t', 'T', { type: 'object', properties: {} }, 5, '', 'in-' + s.id);
+            s.on('mcp_tool_t', msg => setImmediate(() => out.emit('input', { _mcpCallId: msg._mcpCallId, payload: 'from ' + s.id })));
+        }
+        // A node saved before 4.0.0 still names a server; it is not used.
+        const out = make({ mcpServer: 'sa' });
+        assert.deepStrictEqual(await b.callTool('t', {}, null, {}), { ok: true, text: 'from sb' });
+        assert.deepStrictEqual(await a.callTool('t', {}, null, {}), { ok: true, text: 'from sa' });
+        assert.strictEqual(pendingCalls.serverOf('nope'), undefined);
+        out.emit('input', { _mcpCallId: 'gone', payload: 'late' });
+        assert.deepStrictEqual(out._status, { fill: 'yellow', shape: 'ring', text: 'no call waiting' });
+        out.emit('input', { payload: 'no id' });
+        assert.deepStrictEqual(out.errors, ['msg._mcpCallId is missing']);
+        out.emit('close');
+    });
+    it('forgets a call that timed out, and one whose server closed', async function () {
+        const s = loadServer({ id: 'sc', path: 'c' }).node;
+        let id;
+        s.registerMCPTool('slow', 'S', { type: 'object', properties: {} }, 0.05, '', 'in1');
+        s.on('mcp_tool_slow', msg => { id = msg._mcpCallId; });
+        await s.callTool('slow', {}, null, {});
+        assert.ok(id);
+        assert.strictEqual(pendingCalls.serverOf(id), undefined);
+        s.registerMCPTool('hang', 'H', { type: 'object', properties: {} }, 5, '', 'in2');
+        s.on('mcp_tool_hang', msg => { id = msg._mcpCallId; });
+        const pending = s.callTool('hang', {}, null, {});
+        assert.strictEqual(pendingCalls.serverOf(id), s);
+        s.emit('close');
+        await pending;
+        assert.strictEqual(pendingCalls.serverOf(id), undefined);
+    });
+    it('as a status line: sends the payload for the call, counts what went, and drops the rest quietly', function () {
+        const seen = [];
+        const server = { progressMCPCall: (id, t) => { seen.push([id, t]); return id === 'live'; } };
+        pendingCalls.add('live', server);
+        pendingCalls.add('asked-nothing', server);
+        const n = make({ send: 'status' });
+        let done = 0;
+        n.emit('input', { _mcpCallId: 'live', payload: ' Använder a ' }, null, () => done++);
+        n.emit('input', { _mcpCallId: 'asked-nothing', payload: 'x' }, null, () => done++);
+        n.emit('input', { _mcpCallId: 'unknown', payload: 'x' }, null, () => done++);
+        n.emit('input', { payload: 'no call' }, null, () => done++);
+        n.emit('input', { _mcpCallId: 'live', payload: '' }, null, () => done++);
+        assert.deepStrictEqual(seen, [['live', 'Använder a'], ['asked-nothing', 'x']]);
+        assert.deepStrictEqual(n._status, { fill: 'blue', shape: 'dot', text: 'sent 1' });
+        assert.deepStrictEqual(n.errors, []);
+        assert.strictEqual(done, 5);
+        pendingCalls.remove('live'); pendingCalls.remove('asked-nothing');
+        n.emit('close');
+    });
+});
+
+describe('MCP Server HTTP (4.0.0)', function () {
+    function response() {
+        const r = new EventEmitter();
+        Object.assign(r, { statusCode: 200, headers: {}, writableFinished: false, writableEnded: false,
+            status(c) { r.statusCode = c; return r; }, set(h) { Object.assign(r.headers, h); return r; },
+            json(b) { r.body = b; r.writableFinished = true; r.emit('done'); }, send() { r.writableFinished = true; r.emit('done'); },
+            write() {}, end() { r.writableEnded = r.writableFinished = true; r.emit('done'); } });
+        return r;
+    }
+    const post = (loaded, headers, body, res) => {
+        const done = new Promise(resolve => res.once('done', resolve));
+        loaded.handler('/mcp/x')({ headers: Object.assign({ authorization: 'Bearer dbg' }, headers), body }, res);
+        return done;
+    };
+
+    it('refuses an origin it does not know with 403, and lets the server\'s own, claude.ai, listed ones and none through', async function () {
+        const loaded = loadServer({ path: 'x', allowedOrigins: 'http://localhost:6274/' });
+        const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
+        const bad = response();
+        await post(loaded, { origin: 'https://evil.example' }, ping, bad);
+        assert.strictEqual(bad.statusCode, 403);
+        assert.ok(loaded.warnings.some(w => w.includes('https://evil.example')));
+        for (const origin of ['https://mcp.example.com', 'https://claude.ai', 'http://localhost:6274', undefined]) {
+            const ok = response();
+            await post(loaded, origin ? { origin } : {}, ping, ok);
+            assert.strictEqual(ok.statusCode, 200, String(origin));
+        }
+    });
+
+    it('lets a call go when its client goes away, and writes nothing to it', async function () {
+        const loaded = loadServer({ path: 'x' });
+        const { node } = loaded;
+        node.registerMCPTool('slow', 'Slow', { type: 'object', properties: {} }, 30, '', 'in1');
+        let started;
+        const seen = new Promise(resolve => { started = resolve; });
+        node.on('mcp_tool_slow', msg => started(msg._mcpCallId));
+        const res = response();
+        let wrote = false;
+        res.json = () => { wrote = true; };
+        loaded.handler('/mcp/x')({ headers: { authorization: 'Bearer dbg' },
+            body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'slow', arguments: {} } } }, res);
+        const callId = await seen;
+        assert.ok(node.mcpPendingCalls[callId]);
+        res.emit('close');
+        await new Promise(r => setImmediate(r));
+        assert.strictEqual(node.mcpPendingCalls[callId], undefined);
+        node.resolveMCPCall(callId, 'late');
+        await new Promise(r => setImmediate(r));
+        assert.strictEqual(wrote, false);
     });
 });

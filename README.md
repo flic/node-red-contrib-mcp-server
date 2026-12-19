@@ -343,8 +343,8 @@ is what `2026-07-28` asks for anyway.
   know); without it `2025-03-26` is assumed.
 - **Both:** `initialize` (older), `server/discover` (2026), `tools/list`, `tools/call` and `ping`.
   Notifications are accepted with 202. GET and DELETE get 405: there is no stream to open and no
-  session to end. A request with an `Origin` header that is not the Server URL's origin,
-  `https://claude.ai`, `https://claude.com` or one of **Allowed origins** gets 403. A client that
+  session to end. A request with an `Origin` header that is not the Server URL's origin or one of
+  **Allowed origins** gets 403; claude.ai and Claude Code send none, measured 2026-12-19. A client that
   closes the connection cancels its call: the call waiting for MCP Out is let go at once.
 - **Tools:** `tools/list` is in name order. An MCP In with a **Title** lists it as `title`, the name
   people see. An unknown tool is a protocol error with `-32602`; arguments that do not fit the schema

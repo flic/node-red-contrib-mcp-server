@@ -436,9 +436,10 @@ module.exports = function (RED) {
 
         // Origin (4.0.0): a request that names an origin must name one of these, against DNS
         // rebinding (2025-11-25: "If the Origin header is present and invalid, servers MUST respond
-        // with HTTP 403 Forbidden"). Requests without one — servers, native clients — pass.
-        const allowedOrigins = new Set(['https://claude.ai', 'https://claude.com']
-            .concat(String(config.allowedOrigins || '').split(',').map(o => o.trim().replace(/\/$/, '')).filter(Boolean)));
+        // with HTTP 403 Forbidden"). Requests without one — servers, native clients — pass. No
+        // client is let in by name (4.0.1): claude.ai calls from its servers, without an Origin.
+        const allowedOrigins = new Set(String(config.allowedOrigins || '').split(',')
+            .map(o => o.trim().replace(/\/$/, '')).filter(Boolean));
         try { if (publicBase) allowedOrigins.add(new URL(publicBase).origin); } catch { /* no server URL */ }
         const refusedOrigins = new Set();
         const originOk = (req, res) => {

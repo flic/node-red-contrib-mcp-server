@@ -376,14 +376,17 @@ describe('MCP Server HTTP (4.0.0)', function () {
         return done;
     };
 
-    it('refuses an origin it does not know with 403, and lets the server\'s own, claude.ai, listed ones and none through', async function () {
+    it('refuses an origin it does not know with 403, and lets the server\'s own, listed ones and none through, and no client by name (4.0.1)', async function () {
         const loaded = loadServer({ path: 'x', allowedOrigins: 'http://localhost:6274/' });
         const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
         const bad = response();
         await post(loaded, { origin: 'https://evil.example' }, ping, bad);
         assert.strictEqual(bad.statusCode, 403);
         assert.ok(loaded.warnings.some(w => w.includes('https://evil.example')));
-        for (const origin of ['https://mcp.example.com', 'https://claude.ai', 'http://localhost:6274', undefined]) {
+        const claude = response();
+        await post(loaded, { origin: 'https://claude.ai' }, ping, claude);
+        assert.strictEqual(claude.statusCode, 403);
+        for (const origin of ['https://mcp.example.com', 'http://localhost:6274', undefined]) {
             const ok = response();
             await post(loaded, origin ? { origin } : {}, ping, ok);
             assert.strictEqual(ok.statusCode, 200, String(origin));

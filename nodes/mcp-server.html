@@ -43,7 +43,7 @@
                 <textarea id="node-config-input-instructions" rows="3" style="width:calc(100% - 185px);" placeholder="Optional instructions for the model about this server."></textarea>
             </div>
             <div class="form-tips" style="margin-left:150px; margin-bottom:8px;">
-                <small>Sent to the client on connect, ahead of the tool list. Nodes that bring their own tools may add to it &mdash; an <b>MCP Admin</b> node describes how its tools are meant to be used &mdash; so a server holding only those can leave this empty.</small>
+                <small>Sent to the client in its answer to <code>initialize</code>, as a hint to the model: what the tools are for and how they go together. Clients often put it in the system prompt. Leave it empty when the tool descriptions say enough.</small>
             </div>
             <div class="form-row">
                 <label for="node-config-input-toolSearch" style="width:150px"><i class="fa fa-search"></i> Tool search</label>

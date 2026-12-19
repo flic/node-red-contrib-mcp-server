@@ -89,6 +89,9 @@
         <li><code>msg._mcpCallId</code> — an opaque id identifying this specific call.</li>
         <li><code>msg.topic</code> — set to the <b>msg.topic</b> field below, or the tool name if left blank.</li>
         <li><code>msg.jwtClaims</code> — the caller's verified JWT claims, only when <b>Expose JWT claims</b> is on.</li>
+        <li><code>msg.caller</code> — who asks, when the call comes from inside Node-RED and the caller named them
+        (an agent passes its conversation's caller; MCP Call passes <code>msg.caller</code>). Only when
+        <b>Expose JWT claims</b> is on. Calls over HTTP have none: use <code>msg.jwtClaims</code>.</li>
     </ul>
     <p>Wire the rest of the flow to do the actual work, then finish with an <code>mcp-out</code>
     node pointed at the <em>same</em> MCP Server. <code>msg._mcpCallId</code> must reach that

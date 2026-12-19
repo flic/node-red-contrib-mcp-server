@@ -60,6 +60,17 @@ describe('mcp-server callTool', function () {
         assert.deepStrictEqual(out.content, [{ type: 'text', text: 'hit' }]);
     });
 
+    it('passes a flow-side caller along with the dispatched call, and nothing when there is none', async function () {
+        const node = loadServer({});
+        node.registerMCPTool('who', 'Who', {}, 30, '', 'in1');
+        const seen = [];
+        node.on('mcp_tool_who', ev => { seen.push([ev._mcpClaims, ev._mcpCaller]); setImmediate(() => node.resolveMCPCall(ev._mcpCallId, 'ok')); });
+        await node.callTool('who', {}, { sub: 's1' }, { caller: 'peggy' });
+        await node.callTool('who', {}, null);
+        await node.callTool('who', {}, null, { caller: '' });
+        assert.deepStrictEqual(seen, [[{ sub: 's1' }, 'peggy'], [null, undefined], [null, undefined]]);
+    });
+
     it('returns a text answer as text, which is what mcp-out sends for an object payload', async function () {
         const node = loadServer({});
         node.registerMCPTool('count', 'Count', {}, 30, '', 'in1');

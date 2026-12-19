@@ -151,6 +151,13 @@ describe('MCP Server instructions', function () {
         assert.strictEqual(out.result.instructions, 'Server text.\n\nAdmin text, revised. ');
     });
 
+    it('gives the same text to a client in this Node-RED through getInstructions', function () {
+        const { node } = loadServer({ path: 'x', instructions: 'Server text.' });
+        node.setInstructions('admin1', 'Admin text.');
+        assert.strictEqual(node.getInstructions(), 'Server text.\n\nAdmin text.');
+        assert.strictEqual(loadServer({ path: 'y' }).node.getInstructions(), '');
+    });
+
     it('sends only what nodes contribute when the server has no text of its own', async function () {
         const { node, call } = loadServer({ path: 'x' });
         node.setInstructions('admin1', instructionsFor({ read: true }));

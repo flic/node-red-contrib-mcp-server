@@ -83,7 +83,8 @@ module.exports = function(RED) {
             node.status({ fill: 'blue', shape: 'dot', text: tool });
 
             try {
-                const out = await target.callTool(tool, args, msg.claims || null);
+                const out = await target.callTool(tool, args, msg.claims || null,
+                    msg.caller !== undefined && msg.caller !== null && String(msg.caller) ? { caller: String(msg.caller) } : undefined);
 
                 if (!out || out.ok !== true) {
                     return fail((out && out.message) || 'Tool call failed', out && out.code);

@@ -110,6 +110,17 @@ while implying it guarded something. It does mean MCP Call must not be used to r
 tool to an outside caller; that gate is yours to reproduce. The same holds for an **MCP Admin**
 node's tools, which are registered like any other: a flow that reaches them can change your flows.
 
+**Who asks, on this path.** A call from inside Node-RED has no token of its own. `msg.claims` on MCP
+Call is passed on as the claims, and `msg.caller` as who asks; an agent in
+[node-red-contrib-agents](https://github.com/flic/node-red-contrib-agents) passes its conversation's
+caller the same way. MCP In with *Expose JWT claims* puts them in `msg.jwtClaims` and `msg.caller`
+(3.4.0). Calls over HTTP carry no caller: their identity is the token, in `msg.jwtClaims`.
+
+**The server's instructions, on this path.** `getInstructions()` on the MCP Server node gives
+the text that `initialize` gives: the node's own instructions and what MCP Admin and other nodes
+contribute (3.5.0). An agent's MCP Client in node-red-contrib-agents passes it on as a skill or in
+the prompt, so the text written here for HTTP clients reaches the agents in this Node-RED too.
+
 ## Administering Node-RED (MCP Admin)
 
 An **MCP Admin** node exposes Node-RED's own Admin API as MCP tools. It is a flow node, not a

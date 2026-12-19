@@ -74,6 +74,9 @@ module.exports = function (RED) {
         const contributedInstructions = new Map();
         const instructions = () => [config.instructions || '', ...contributedInstructions.values()]
             .filter(Boolean).join('\n\n');
+        // The same text as initialize gives, for a client in this Node-RED (node-red-contrib-agents
+        // MCP Client, connection "local", which passes it on as a skill or in the prompt).
+        node.getInstructions = instructions;
         node.setInstructions = (ownerId, text) => {
             if (text) contributedInstructions.set(ownerId, String(text));
             else contributedInstructions.delete(ownerId);
@@ -265,7 +268,9 @@ module.exports = function (RED) {
         // One call in flight, resolved by the matching mcp-out or abandoned on timeout. A node
         // method rather than a closure inside rpcDeps, because mcp-call dispatches through the
         // same path and two copies of this would drift.
-        node.dispatchMCPCall = function (name, timeoutMs, args, claims) {
+        // meta.caller: who asks, as a flow-side caller names them (an agent's conversation caller);
+        // MCP In with Expose claims puts it in msg.caller. The HTTP route has none.
+        node.dispatchMCPCall = function (name, timeoutMs, args, claims, meta) {
             return new Promise((resolve, reject) => {
                 const callId = crypto.randomBytes(16).toString('hex');
                 const timer  = setTimeout(() => {
@@ -273,19 +278,20 @@ module.exports = function (RED) {
                     reject(new Error('timeout'));
                 }, timeoutMs);
                 node.mcpPendingCalls[callId] = { resolve, reject, timer };
-                node.emit('mcp_tool_' + name, { args, _mcpCallId: callId, _mcpClaims: claims });
+                const caller = meta && meta.caller !== undefined && meta.caller !== null && String(meta.caller) ? String(meta.caller) : undefined;
+                node.emit('mcp_tool_' + name, { args, _mcpCallId: callId, _mcpClaims: claims, _mcpCaller: caller });
             });
         };
 
         // The flow-side surface mcp-call uses. No gate is consulted: the claim and scope gates run
         // on the HTTP route, where the token behind them was verified, and a flow node is already
         // inside the trust boundary since editing flows is full control.
-        node.callTool = async function (toolName, args, claims) {
+        node.callTool = async function (toolName, args, claims, meta) {
             const entry = node.mcpRegisteredTools[toolName];
             if (!entry) { return unknownTool(toolName); }
             try {
                 const content = await node.dispatchMCPCall(
-                    toolName, entry.timeoutMs || 30000, args || {}, claims || null);
+                    toolName, entry.timeoutMs || 30000, args || {}, claims || null, meta);
                 // As on the MCP route: mcp-out answers with a content array or with text, which
                 // for an object payload is its JSON — mcp-call parses that back.
                 return Array.isArray(content) ? respond({ content: content }) : toolOk(content);

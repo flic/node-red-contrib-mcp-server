@@ -36,7 +36,7 @@ module.exports = function (RED) {
 
         const exposeClaims = config.exposeClaims === true;
 
-        node.listener = function ({ args, _mcpCallId, _mcpClaims }) {
+        node.listener = function ({ args, _mcpCallId, _mcpClaims, _mcpCaller }) {
             node.status({ fill: 'blue', shape: 'dot', text: 'called' });
             const msg = {
                 payload    : args,
@@ -44,6 +44,8 @@ module.exports = function (RED) {
                 topic      : topic
             };
             if (exposeClaims && _mcpClaims) msg.jwtClaims = _mcpClaims;
+            // Who asks, when a flow-side caller names them (an agent: its conversation's caller).
+            if (exposeClaims && _mcpCaller) msg.caller = _mcpCaller;
             node.send(msg);
             setTimeout(() => node.status({ fill: 'green', shape: 'dot', text: 'ready' }), 1000);
         };

@@ -320,8 +320,11 @@ describe('MCP Out (4.0.0)', function () {
         assert.strictEqual(pendingCalls.serverOf('nope'), undefined);
         out.emit('input', { _mcpCallId: 'gone', payload: 'late' });
         assert.deepStrictEqual(out._status, { fill: 'yellow', shape: 'ring', text: 'no call waiting' });
+        // Without _mcpCallId the message belongs to another way out (4.0.2): passed over, counted, no error.
         out.emit('input', { payload: 'no id' });
-        assert.deepStrictEqual(out.errors, ['msg._mcpCallId is missing']);
+        out.emit('input', { payload: 'no id', _dispatchId: 'd1' });
+        assert.deepStrictEqual(out.errors, []);
+        assert.deepStrictEqual(out._status, { fill: 'grey', shape: 'ring', text: '2 without _mcpCallId, passed over' });
         out.emit('close');
     });
     it('forgets a call that timed out, and one whose server closed', async function () {

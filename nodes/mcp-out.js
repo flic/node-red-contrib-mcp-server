@@ -3,7 +3,9 @@
 // The call is found by msg._mcpCallId alone (lib/pending-calls, 4.0.0), whatever MCP Server it came
 // in through, so one MCP Out serves every MCP In and the node has no server to choose. A node saved
 // with one (before 4.0.0) keeps it in its config, unused.
-//   Send "answer"  — the tool's result; the call is done. A message without _mcpCallId is an error.
+//   Send "answer"  — the tool's result; the call is done. A message without _mcpCallId is passed
+//                    over quietly and counted (4.0.2): it belongs to another way out — a dispatcher
+//                    that owns the question (node-red-contrib-agents 0.21.0), a chat channel.
 //   Send "status"  — a line as notifications/progress, before the answer (3.6.0's MCP Progress).
 //                    Dropped quietly without _mcpCallId, for a call already answered, or for a
 //                    client that did not ask, so the node can sit on a path MCP is one source of.
@@ -17,6 +19,7 @@ module.exports = function (RED) {
         const node = this;
         const status = config.send === 'status';
         let sent = 0;
+        let passed = 0;
         let timer = null;
         const idle = () => node.status(status ? {} : { fill: 'grey', shape: 'ring', text: 'idle' });
         const later = (ms, fn) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
@@ -25,8 +28,8 @@ module.exports = function (RED) {
         function answer(msg) {
             const callId = msg._mcpCallId;
             if (!callId) {
-                node.error('msg._mcpCallId is missing', msg);
-                node.status({ fill: 'red', shape: 'dot', text: 'missing _mcpCallId' });
+                passed += 1;
+                node.status({ fill: 'grey', shape: 'ring', text: passed + ' without _mcpCallId, passed over' });
                 return;
             }
             const server = pendingCalls.serverOf(callId);

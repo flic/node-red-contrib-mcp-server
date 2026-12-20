@@ -83,7 +83,10 @@ Palette names first, with the node type (what flow JSON says) in brackets.
   before the answer: `msg.payload` goes as a `notifications/progress` line. Wire an LLM-Agent's
   status output there, so the one who asked can follow which tools it uses. Only a client that sent
   a `progressToken` and accepts `text/event-stream` hears it (see [Protocol](#protocol)); anything
-  else is dropped quietly.
+  else is dropped quietly. A message without `msg._mcpCallId` is passed over quietly in both modes
+  and counted in the status (4.0.2): it belongs to another way out, such as a chat channel or a
+  dispatcher of node-red-contrib-agents that owns the question, so MCP Out can sit on a shared path
+  without a switch in front of it.
 - **MCP Call** (`ftb-mcp-call`) — the back door into your own tools: calls the MCP In nodes deployed in
   *this* Node-RED directly, from a flow. It is not an MCP client and reaches no server
   elsewhere. Send `{ "tool": "<name>", "args": { ... } }`, or `{ "list": true }` to get the

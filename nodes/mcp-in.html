@@ -20,8 +20,8 @@
         <textarea id="node-input-description" rows="3" style="width:calc(100% - 105px);" placeholder="Describe what this tool does so the model knows when to use it."></textarea>
     </div>
     <div class="form-row">
-        <label for="node-input-inputSchema" style="vertical-align:top; margin-top:4px"><i class="fa fa-code"></i> Parameters</label>
-        <textarea id="node-input-inputSchema" rows="8" style="width:calc(100% - 105px); font-family:monospace; font-size:12px;"></textarea>
+        <label for="node-input-inputSchema"><i class="fa fa-code"></i> Parameters</label>
+        <input type="text" id="node-input-inputSchema" style="width:calc(100% - 105px)">
     </div>
     <div class="form-row">
         <label for="node-input-topic"><i class="fa fa-tag"></i> msg.topic</label>
@@ -167,7 +167,14 @@
             toolName     : { value: '', required: true },
             title        : { value: '' },
             description  : { value: '' },
-            inputSchema  : { value: '' },
+            inputSchema  : { value: '', validate: function (v, opt) {
+                if (!v) return true;
+                try {
+                    var schema = JSON.parse(v);
+                    if (schema && typeof schema === 'object' && !Array.isArray(schema)) return true;
+                    return 'Parameters: must be a JSON object, a JSON Schema';
+                } catch (e) { return 'Parameters: ' + e.message; }
+            } },
             topic        : { value: '' },
             timeout      : { value: 30 },
             requiredValue: { value: '' },
@@ -214,13 +221,16 @@
                     }
                 }, null, 2));
             }
+            // Node-RED's own JSON field, as in the Change node: the ... button opens its JSON editor.
+            $('#node-input-inputSchema').typedInput({ type: 'json', types: ['json'] });
         },
+        // The field holds one line. A schema saved over several is kept as it was unless it was edited,
+        // so that opening a node and closing it does not change it.
         oneditsave: function () {
-            var schema = $('#node-input-inputSchema').val();
-            if (schema) {
-                try { JSON.parse(schema); }
-                catch (e) { RED.notify('Parameters JSON is invalid: ' + e.message, 'error'); }
-            }
+            var field = $('#node-input-inputSchema'), before = this.inputSchema;
+            try {
+                if (before && JSON.stringify(JSON.parse(before)) === JSON.stringify(JSON.parse(field.val()))) field.val(before);
+            } catch (e) { /* not JSON: marked by validate */ }
         }
     });
 </script>

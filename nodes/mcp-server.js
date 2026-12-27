@@ -130,6 +130,8 @@ module.exports = function (RED) {
             try { skill = parseSkill(config.skill); }
             catch (e) { node.error('The skill is not served: ' + e.message + '. See the Skills tab.'); }
         }
+        // The same skill for a client in this Node-RED (4.3.0): what parseSkill gives, entry and text.
+        node.getSkills = () => (skill ? [skill] : []);
 
         const wellKnownPaths = name => [
             mcpRoutePath + '/.well-known/' + name,

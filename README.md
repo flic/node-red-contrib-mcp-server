@@ -130,6 +130,11 @@ the text that `initialize` gives: the node's own instructions and what MCP Admin
 contribute (3.5.0). An agent's MCP Client in node-red-contrib-agents passes it on as a skill or in
 the prompt, so the text written here for HTTP clients reaches the agents in this Node-RED too.
 
+**The server's skill, on this path.** `getSkills()` gives the skill of the **Skills** tab as
+`[{ uri, text, entry }]`, or `[]` without one (4.3.0). An MCP Client in node-red-contrib-agents 0.29
+offers it to its agents. An **MCP Admin** node chosen instead of its server gives only its own tools, but
+passes on the server's instructions and skill (4.3.0).
+
 ## Administering Node-RED (MCP Admin)
 
 An **MCP Admin** node exposes Node-RED's own Admin API as MCP tools. It is a flow node, not a
@@ -178,6 +183,30 @@ keep those in credentials or environment variables.
 **Testing.** `inject` presses an inject node's button, optionally with message properties of your
 own; `get_debug` returns what the debug sidebar received since — debug-node output, and warnings
 and errors raised by any node.
+
+**Your own rules, as a skill.** The node tells clients how the tools work together. What it cannot know is how
+you want this Node-RED changed: put that in a skill on the server's **Skills** tab (see [Skills](#skills)). With
+the tools for several instances, give each server's skill a name of its own. A start to adapt:
+
+```markdown
+---
+name: "change-nodered-home"
+description: "Use before changing anything in the Node-RED at home: editing, adding or removing nodes, enabling or disabling a tab, or undoing a change. Not needed for reading."
+---
+
+# Changing this Node-RED
+
+1. Do only what was asked. If it is unclear which tab or node is meant, ask and change nothing.
+2. Read the tab with get_flow before changing a node on it, even if find_nodes already found the node: only
+   get_flow shows the tab's own notes (info).
+3. If the notes say that the tab is generated from a file, do not change it here. Name the file, and say what
+   to change in it.
+4. Run the change with dry_run and expected_rev first. If it touches more nodes than was asked for, stop and tell.
+5. Say which tab and node changed, from what value to what.
+
+Only when asked for in so many words: inject, delete_flow, remove_nodes, delete_context, rollback, and changes to
+config nodes, since every node that uses one restarts.
+```
 
 **Outputs.** Two, for a flow to turn into a notification, a log or nothing — the node itself
 notifies no one. Both carry `msg.topic` `mcp-admin/<tool>`, and `sub` and `client` from the

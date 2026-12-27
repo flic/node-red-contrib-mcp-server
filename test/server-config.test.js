@@ -179,6 +179,14 @@ describe('MCP Server instructions', function () {
         assert.strictEqual(loadServer({ path: 'y' }).node.getInstructions(), '');
     });
 
+    it('gives its skill to a client in this Node-RED through getSkills, and none when it is off or cannot be served (4.3.0)', function () {
+        const skill = '---\nname: my-skill\ndescription: Does it.\n---\n\nDo it.\n';
+        const [s, ...more] = loadServer({ path: 'x', skillsEnabled: true, skill }).node.getSkills();
+        assert.deepStrictEqual([s.uri, s.text, s.entry.frontmatter.name, more.length], ['skill://my-skill/SKILL.md', skill, 'my-skill', 0]);
+        assert.deepStrictEqual(loadServer({ path: 'y', skill }).node.getSkills(), []);
+        assert.deepStrictEqual(loadServer({ path: 'z', skillsEnabled: true, skill: 'no' }).node.getSkills(), []);
+    });
+
     it('sends only what nodes contribute when the server has no text of its own', async function () {
         const { node, call } = loadServer({ path: 'x' });
         node.setInstructions('admin1', instructionsFor({ read: true }));

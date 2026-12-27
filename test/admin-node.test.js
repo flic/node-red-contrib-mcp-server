@@ -72,6 +72,19 @@ describe('MCP Admin node', function () {
         cleanup();
     });
 
+    it('passes on the instructions and skill of its server to a client in this Node-RED (4.3.0)', function () {
+        const { node, server, cleanup } = load({});
+        // A server without them, an older one, has none to give.
+        assert.strictEqual(node.getInstructions(), '');
+        assert.deepStrictEqual(node.getSkills(), []);
+        const skill = { uri: 'skill://s/SKILL.md' };
+        server.getInstructions = () => 'How to use it.';
+        server.getSkills = () => [skill];
+        assert.strictEqual(node.getInstructions(), 'How to use it.');
+        assert.deepStrictEqual(node.getSkills(), [skill]);
+        cleanup();
+    });
+
     it('falls back to the host in the server URL for the instance name', function () {
         const { server, cleanup } = load({});
         assert.ok(server.instructions.adm.includes('"mcp-nodered.example.com"'), server.instructions.adm);

@@ -128,6 +128,10 @@ module.exports = function (RED) {
         node.callTool = (name, args, claims) => mine.has(name)
             ? server.callTool(name, args, claims)
             : Promise.resolve({ ok: false, code: -32601, message: 'Unknown tool: ' + name });
+        // What the server says about itself comes along (4.3.0), so an agent wired to this node is told
+        // the same as one wired to the server.
+        node.getInstructions = () => (typeof server.getInstructions === 'function' ? server.getInstructions() : '');
+        node.getSkills = () => (typeof server.getSkills === 'function' ? server.getSkills() : []);
 
         // How these tools fit together, told on connect. A server holding only these needs no
         // instructions of its own.

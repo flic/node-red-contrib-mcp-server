@@ -408,6 +408,7 @@ module.exports = function (RED) {
         const protectedResourceHandler = (_req, res) => {
             res.status(200).json(buildProtectedResourceMetadata({
                 resourceUrl, scopes: advertisedArr,
+                resourceName: (config.name || '').trim() || serverName,
                 authServerUrl: issuerUrl || resourceUrl
             }));
         };

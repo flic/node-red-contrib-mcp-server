@@ -429,7 +429,7 @@ instance registers **its own** discovery routes, scoped under its `path`. For a 
 | Method & path | Purpose |
 |---|---|
 | `POST /mcp/docker` | The JSON-RPC MCP endpoint (bearer-token protected) |
-| `GET /mcp/docker/.well-known/oauth-protected-resource` | Resource metadata (RFC 9728), path-inserted form |
+| `GET /mcp/docker/.well-known/oauth-protected-resource` | Resource metadata (RFC 9728), path-inserted form. Its `resource_name` is the node's **Name**, or **Server name** without one (4.1.0) |
 | `GET /.well-known/oauth-protected-resource/mcp/docker` | Resource metadata (RFC 9728), RFC 8414 form |
 
 Authorization-server metadata is **not** among them. A client reads the issuer out of the

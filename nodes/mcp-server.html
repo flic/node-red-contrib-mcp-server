@@ -45,6 +45,9 @@
                 <label for="node-config-input-serverName" style="width:150px"><i class="fa fa-server"></i> Server name</label>
                 <input type="text" id="node-config-input-serverName" placeholder="(defaults to mcp-&lt;path&gt;, or mcp-server)" style="width:calc(100% - 185px)">
             </div>
+            <div class="form-tips" style="margin-left:150px; margin-bottom:8px;">
+                <small>Sent to the client in its answer to <code>initialize</code>. The node's <b>Name</b> (or this, when it has none) is sent as <code>resource_name</code> in the OAuth metadata, which Claude suggests as the name when the server is added as a connector. Anyone who can reach the server can read it.</small>
+            </div>
             <div class="form-row">
                 <label for="node-config-input-instructions" style="vertical-align:top; margin-top:4px; width:150px"><i class="fa fa-comment"></i> Instructions</label>
                 <textarea id="node-config-input-instructions" rows="3" style="width:calc(100% - 185px);" placeholder="Optional instructions for the model about this server."></textarea>

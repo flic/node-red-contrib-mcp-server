@@ -21,7 +21,7 @@ function loadServer(config) {
             registerType: (name, fn) => { if (name === 'ftb-mcp-server') ctor = fn; }
         },
         httpNode: {
-            get : (p) => routes.push('GET ' + p),
+            get : (p, ...chain) => { routes.push('GET ' + p); handlers['GET ' + p] = chain[chain.length - 1]; },
             post: (p, ...chain) => { routes.push('POST ' + p); handlers[p] = chain[chain.length - 1]; },
             delete: (p) => routes.push('DELETE ' + p),
             _router: { stack: [] }
@@ -69,6 +69,21 @@ describe('MCP Server path', function () {
     it('does not warn about a bare /mcp that is filtered by hostname', function () {
         const { warnings } = loadServer({ path: '/', filterHost: true });
         assert.ok(!warnings.some(w => w.includes('hostname filtering')), warnings.join('\n'));
+    });
+});
+
+describe('MCP Server resource_name', function () {
+    const named = config => {
+        const { handler } = loadServer({ path: 'tools', ...config });
+        let meta;
+        const res = { status() { return res; }, json: b => { meta = b; } };
+        handler('GET /.well-known/oauth-protected-resource/mcp/tools')({}, res);
+        return meta.resource_name;
+    };
+    it('is the node name, then Server name, then the default server name', function () {
+        assert.strictEqual(named({ name: ' Seerr ', serverName: 'seerr-id' }), 'Seerr');
+        assert.strictEqual(named({ name: '', serverName: 'seerr-id' }), 'seerr-id');
+        assert.strictEqual(named({}), 'mcp-tools');
     });
 });
 

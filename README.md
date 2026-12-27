@@ -377,6 +377,23 @@ Every MCP Admin tool carries them too: the reading ones `readOnlyHint: true`, th
 may carry text written by others. A hint left out means MCP's default: may change, may destroy, not
 idempotent, open world.
 
+### Skills
+
+With **Enable Skills over MCP** on the MCP Server node's **Skills** tab (4.2.0, off by default), the server
+offers its clients a skill next to its tools, through the MCP extension
+[`io.modelcontextprotocol/skills`](https://modelcontextprotocol.io/extensions/skills/overview). The field
+holds a whole `SKILL.md`: frontmatter with `name` and `description`, then the text. The client's model sees
+the frontmatter, and loads the text when it needs it.
+
+- **Use it for** work in several steps that is asked for now and then. What must hold on every call
+  belongs in **Instructions** or in the tool descriptions: a client without support for skills never sees it.
+- **Access:** the server's own gates. A caller they do not let in is not told of the skill.
+- **Served** in `2026-07-28` only: `skills/list`, `skills/get` and `resources/read`, with a SHA-256 digest of the
+  file. The extension is declared in `server/discover`.
+- **A skill that cannot be served,** say one without a name, marks the node in the editor like a missing required
+  field, and is an error in the log if deployed anyway. The tools work as before.
+- **One skill per server, in one file.** Supporting files are not supported.
+
 ### Tool search
 
 Off by default. A server with many tools costs every client their full definitions in every

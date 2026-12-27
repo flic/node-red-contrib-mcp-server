@@ -132,6 +132,22 @@
                 <small>What the <i>client</i> is authorized to do, checked with <b>AND</b> on top of the claim above &mdash; so a read-only client cannot act for a user who may. Empty means no constraint; a required scope the token lacks is refused.</small>
             </div>
         </div>
+
+        <!-- Skills tab -->
+        <div id="mcpsrv-tab-skills" style="display:none">
+            <div class="form-row">
+                <input type="checkbox" id="node-config-input-skillsEnabled" style="width:23px; margin:0">
+                <label for="node-config-input-skillsEnabled" style="margin:0; width:auto;"> Enable Skills over MCP</label>
+            </div>
+            <div class="mcpsrv-skill-row">
+                <div class="form-tips" style="margin-bottom:8px;">
+                    <small>A whole <code>SKILL.md</code>: <code>name</code> (lowercase letters, digits, hyphens) and <code>description</code> between the <code>---</code> lines, then the steps. The model sees the name and the description, and loads the rest when it needs it. Clients without support for skills never see it, so what must always hold belongs in <b>Instructions</b>.</small>
+                </div>
+                <div id="mcpsrv-skill-problem" style="margin-bottom:6px; color:var(--red-ui-text-color-error);"></div>
+                <div style="height:420px; min-height:150px;" class="node-text-editor" id="mcpsrv-skill-editor"></div>
+                <input type="hidden" id="node-config-input-skill">
+            </div>
+        </div>
     </div>
 </script>
 
@@ -161,6 +177,14 @@
     without it. It is meant for simple clients: a script, or an agent without tool search. An
     agent of <code>node-red-contrib-agents</code> on this Node-RED reaches the tools in-process and
     does its own search.</p>
+    <h3>Skills</h3>
+    <p>With <b>Enable Skills over MCP</b> on the Skills tab, the server offers its clients a skill: the
+    steps of a workflow, which the model loads when it needs them. It is served with the extension
+    <code>io.modelcontextprotocol/skills</code> to clients that speak MCP 2026-07-28 and whose user the
+    server's access gates let in. A skill that cannot be served (no name, invalid frontmatter)
+    marks the node like a missing required field, and is an error in the log if deployed anyway; the tools
+    work as before. A changed text is a new version, which the
+    client may ask its user to approve again.</p>
     <h3>MCP authentication</h3>
     <p>The issuer is always verified against the discovered identity provider, and the audience
     against the <b>Token audience</b> field (defaulting to the MCP endpoint URL). The provider is
@@ -207,6 +231,8 @@
     refused, including when the token has no scope claim at all.</p>
 </script>
 
+<script src="ftb-mcp-server/js-yaml.js"></script>
+<script src="resources/@frtnbach/node-red-contrib-mcp-server/skill-text.js"></script>
 <script type="text/javascript">
     RED.nodes.registerType('ftb-mcp-server', {
         category: 'config',
@@ -222,6 +248,16 @@
             serverName        : { value: '' },
             instructions      : { value: '' },
             toolSearch        : { value: false },
+            skillsEnabled     : { value: false },
+            // Marked like a missing required field when skills are on and the text cannot be served. In
+            // the open dialog the checkbox decides, since the node still has its saved value.
+            skill             : { value: '', validate: function (v, opt) {
+                var box = $('#node-config-input-skillsEnabled');
+                var on = box.length && $('#mcpsrv-skill-editor').data('node') === this.id ? box.is(':checked') : this.skillsEnabled;
+                if (!on || !window.jsyaml || !window.ftbMcpSkillText) return true;
+                var problem = window.ftbMcpSkillText.problem(v, window.jsyaml);
+                return problem ? 'Skill: ' + problem : true;
+            } },
             issuerUrl         : { value: '', required: true },
             extraScopes       : { value: '' },
             audience          : { value: '' },
@@ -238,15 +274,19 @@
             return this.name || '/mcp/' + (this.path || '?');
         },
         oneditprepare: function () {
+            var node = this;
             var tabs = RED.tabs.create({
                 id: 'mcpsrv-tabs',
                 onchange: function (tab) {
                     $('#mcpsrv-tabs-content').children().hide();
                     $('#' + tab.id).show();
+                    // An editor made in a hidden tab has no size until it is shown.
+                    if (tab.id === 'mcpsrv-tab-skills' && node.skillEditor) node.skillEditor.resize();
                 }
             });
             tabs.addTab({ id: 'mcpsrv-tab-general', label: 'General' });
             tabs.addTab({ id: 'mcpsrv-tab-auth',    label: 'Auth' });
+            tabs.addTab({ id: 'mcpsrv-tab-skills',  label: 'Skills' });
 
             function updatePathHint() {
                 var path = ($('#node-config-input-path').val() || '').replace(/^\/+/, '');
@@ -255,6 +295,39 @@
             $('#node-config-input-path').on('input', updatePathHint);
             updatePathHint();
 
+            // The example lacks a name and a description, so it is marked until they are written.
+            $('#mcpsrv-skill-editor').data('node', this.id);
+            this.skillEditor = RED.editor.createEditor({
+                id: 'mcpsrv-skill-editor',
+                mode: 'ace/mode/markdown',
+                value: this.skill || '---\nname: \ndescription: \n---\n\n# Steps\n\n1. ...\n'
+            });
+            var skillEditor = this.skillEditor;
+            // The text is kept when skills are switched off; the example is not saved unless they are on.
+            function syncSkill() {
+                var on = $('#node-config-input-skillsEnabled').is(':checked');
+                var text = on || node.skill ? skillEditor.getValue() : '';
+                $('#node-config-input-skill').val(text).trigger('change');
+                var valid = node._def.defaults.skill.validate.call(node, text, {});
+                $('#mcpsrv-skill-problem').text(valid === true ? '' : valid);
+                $('#mcpsrv-skill-editor').css('outline', valid === true ? '' : '1px solid var(--red-ui-text-color-error)');
+            }
+            function showSkill() {
+                $('.mcpsrv-skill-row').toggle($('#node-config-input-skillsEnabled').is(':checked'));
+                skillEditor.resize();
+                syncSkill();
+            }
+            skillEditor.getSession().on('change', syncSkill);
+            $('#node-config-input-skillsEnabled').on('change', showSkill);
+            showSkill();
+        },
+        oneditsave: function () {
+            this.skillEditor.destroy();
+            delete this.skillEditor;
+        },
+        oneditcancel: function () {
+            this.skillEditor.destroy();
+            delete this.skillEditor;
         }
     });
 </script>

@@ -30,6 +30,19 @@ module.exports = [
         }
     },
     {
+        // resources/ are UMD: the same file is loaded by the browser in the editor and by require here.
+        files: ['resources/**/*.js'],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: 'commonjs',
+            globals: { ...nodeGlobals, self: 'readonly' }
+        },
+        rules: {
+            'no-undef': 'error',
+            'no-unused-vars': ['warn', { args: 'none' }]
+        }
+    },
+    {
         files: ['test/**/*.js'],
         languageOptions: {
             ecmaVersion: 2022,

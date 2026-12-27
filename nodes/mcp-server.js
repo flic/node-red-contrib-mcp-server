@@ -1,4 +1,6 @@
 const crypto = require('crypto');
+const fs     = require('fs');
+const path   = require('path');
 const http   = require('http');
 const https  = require('https');
 
@@ -8,6 +10,7 @@ const { createMcpAuth }              = require('../lib/mcp-auth');
 const { createHttpGuards, hostFilter, hostRegistry } = require('../lib/http-guards');
 const { toolOk, respond, unknownTool } = require('../lib/tool-result');
 const { handleRpc }                  = require('../lib/mcp-rpc');
+const { parseSkill }                 = require('../lib/skills');
 const { requiredScopeChallenge, advertisedScopes,
         visibleTools,
         gateReadsClaim }             = require('../lib/claim-gate');
@@ -120,6 +123,13 @@ module.exports = function (RED) {
             if (text) contributedInstructions.set(ownerId, String(text));
             else contributedInstructions.delete(ownerId);
         };
+
+        // Skills over MCP (4.2.0). One that cannot be served is said and left out; the tools work without it.
+        let skill = null;
+        if (config.skillsEnabled === true) {
+            try { skill = parseSkill(config.skill); }
+            catch (e) { node.error('The skill is not served: ' + e.message + '. See the Skills tab.'); }
+        }
 
         const wellKnownPaths = name => [
             mcpRoutePath + '/.well-known/' + name,
@@ -430,6 +440,7 @@ module.exports = function (RED) {
             requiredScope,
             toolSearch : config.toolSearch === true,
             tools  : node.mcpRegisteredTools,
+            skill,
             status : s => node.status(s),
             callTool: (toolName, timeoutMs, args, claims) =>
                 node.dispatchMCPCall(toolName, timeoutMs, args, claims)
@@ -503,6 +514,15 @@ module.exports = function (RED) {
             removeRoute(RED, 'get', mcpRoutePath, node.id);
             removeRoute(RED, 'delete', mcpRoutePath, node.id);
             registry.release(node.id);
+        });
+    }
+
+    // js-yaml for the editor, which marks the node when its skill cannot be served. A public library,
+    // so no permission is asked. Its dist is not in its exports, hence the path from package.json.
+    if (RED.httpAdmin) {
+        const yamlFile = path.join(path.dirname(require.resolve('js-yaml/package.json')), 'dist', 'js-yaml.min.js');
+        RED.httpAdmin.get('/ftb-mcp-server/js-yaml.js', (_req, res) => {
+            res.type('application/javascript').send(fs.readFileSync(yamlFile, 'utf8'));
         });
     }
 

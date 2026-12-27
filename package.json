@@ -1,6 +1,6 @@
 {
   "name": "@frtnbach/node-red-contrib-mcp-server",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "description": "Generic Model Context Protocol (MCP) server nodes for Node-RED: expose flows as MCP tools behind an OAuth-protected endpoint, and administer Node-RED itself over MCP with a dedicated admin node.",
   "keywords": [
     "node-red",
@@ -25,14 +25,15 @@
   "files": [
     "nodes/",
     "lib/",
+    "resources/",
     "examples/",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "test": "eslint nodes lib test scripts examples-src && mocha \"test/**/*.test.js\" && node --test examples-src/sl/lib.test.js",
+    "test": "eslint nodes lib resources test scripts examples-src && mocha \"test/**/*.test.js\" && node --test examples-src/sl/lib.test.js",
     "test:announce": "node --env-file=.env scripts/bsky-announce.js",
-    "lint": "eslint nodes lib test scripts examples-src"
+    "lint": "eslint nodes lib resources test scripts examples-src"
   },
   "engines": {
     "node": ">=22"
@@ -48,7 +49,8 @@
     }
   },
   "dependencies": {
-    "jose": "^6.2.13"
+    "jose": "^6.2.13",
+    "js-yaml": "^4.3.3"
   },
   "devDependencies": {
     "@atproto/api": "^0.20.34",

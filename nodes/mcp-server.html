@@ -144,8 +144,7 @@
                     <small>A whole <code>SKILL.md</code>: <code>name</code> (lowercase letters, digits, hyphens) and <code>description</code> between the <code>---</code> lines, then the steps. The model sees the name and the description, and loads the rest when it needs it. Clients without support for skills never see it, so what must always hold belongs in <b>Instructions</b>.</small>
                 </div>
                 <div id="mcpsrv-skill-problem" style="margin-bottom:6px; color:var(--red-ui-text-color-error);"></div>
-                <div style="height:420px; min-height:150px;" class="node-text-editor" id="mcpsrv-skill-editor"></div>
-                <input type="hidden" id="node-config-input-skill">
+                <textarea id="node-config-input-skill" rows="18" spellcheck="false" style="width:100%; resize:vertical; font-family:monospace; font-size:12px;"></textarea>
             </div>
         </div>
     </div>
@@ -253,7 +252,7 @@
             // the open dialog the checkbox decides, since the node still has its saved value.
             skill             : { value: '', validate: function (v, opt) {
                 var box = $('#node-config-input-skillsEnabled');
-                var on = box.length && $('#mcpsrv-skill-editor').data('node') === this.id ? box.is(':checked') : this.skillsEnabled;
+                var on = box.length && $('#node-config-input-skill').data('node') === this.id ? box.is(':checked') : this.skillsEnabled;
                 if (!on || !window.jsyaml || !window.ftbMcpSkillText) return true;
                 var problem = window.ftbMcpSkillText.problem(v, window.jsyaml);
                 return problem ? 'Skill: ' + problem : true;
@@ -280,8 +279,6 @@
                 onchange: function (tab) {
                     $('#mcpsrv-tabs-content').children().hide();
                     $('#' + tab.id).show();
-                    // An editor made in a hidden tab has no size until it is shown.
-                    if (tab.id === 'mcpsrv-tab-skills' && node.skillEditor) node.skillEditor.resize();
                 }
             });
             tabs.addTab({ id: 'mcpsrv-tab-general', label: 'General' });
@@ -295,39 +292,25 @@
             $('#node-config-input-path').on('input', updatePathHint);
             updatePathHint();
 
-            // The example lacks a name and a description, so it is marked until they are written.
-            $('#mcpsrv-skill-editor').data('node', this.id);
-            this.skillEditor = RED.editor.createEditor({
-                id: 'mcpsrv-skill-editor',
-                mode: 'ace/mode/markdown',
-                value: this.skill || '---\nname: \ndescription: \n---\n\n# Steps\n\n1. ...\n'
-            });
-            var skillEditor = this.skillEditor;
-            // The text is kept when skills are switched off; the example is not saved unless they are on.
-            function syncSkill() {
-                var on = $('#node-config-input-skillsEnabled').is(':checked');
-                var text = on || node.skill ? skillEditor.getValue() : '';
-                $('#node-config-input-skill').val(text).trigger('change');
-                var valid = node._def.defaults.skill.validate.call(node, text, {});
+            // The example lacks a name and a description, so it is marked until they are written. It is
+            // taken away again if skills are switched off with nothing written.
+            var EXAMPLE = '---\nname: \ndescription: \n---\n\n# Steps\n\n1. ...\n';
+            var skill = $('#node-config-input-skill').data('node', this.id);
+            function checkSkill() {
+                skill.trigger('change');
+                var valid = node._def.defaults.skill.validate.call(node, skill.val(), {});
                 $('#mcpsrv-skill-problem').text(valid === true ? '' : valid);
-                $('#mcpsrv-skill-editor').css('outline', valid === true ? '' : '1px solid var(--red-ui-text-color-error)');
             }
             function showSkill() {
-                $('.mcpsrv-skill-row').toggle($('#node-config-input-skillsEnabled').is(':checked'));
-                skillEditor.resize();
-                syncSkill();
+                var on = $('#node-config-input-skillsEnabled').is(':checked');
+                $('.mcpsrv-skill-row').toggle(on);
+                if (on && !skill.val().trim()) skill.val(EXAMPLE);
+                if (!on && skill.val() === EXAMPLE) skill.val('');
+                checkSkill();
             }
-            skillEditor.getSession().on('change', syncSkill);
+            skill.on('input', checkSkill);
             $('#node-config-input-skillsEnabled').on('change', showSkill);
             showSkill();
-        },
-        oneditsave: function () {
-            this.skillEditor.destroy();
-            delete this.skillEditor;
-        },
-        oneditcancel: function () {
-            this.skillEditor.destroy();
-            delete this.skillEditor;
         }
     });
 </script>

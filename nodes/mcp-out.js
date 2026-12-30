@@ -6,11 +6,23 @@
 //   Send "answer"  — the tool's result; the call is done. A message without _mcpCallId is passed
 //                    over quietly and counted (4.0.2): it belongs to another way out — a dispatcher
 //                    that owns the question (node-red-contrib-agents 0.21.0), a chat channel.
+//   Send "error"   — the tool failed, and why (4.4.0): the call is done, with isError. Made for a Catch
+//                    node, whose message has the reason in msg.error beside whatever payload the flow
+//                    had got to; without msg.error the payload is the reason. Otherwise as "answer".
 //   Send "status"  — a line as notifications/progress, before the answer (3.6.0's MCP Progress).
 //                    Dropped quietly without _mcpCallId, for a call already answered, or for a
 //                    client that did not ask, so the node can sit on a path MCP is one source of.
 
 const pendingCalls = require('../lib/pending-calls');
+
+const textOf = v => (typeof v === 'string' ? v.trim() : v === undefined || v === null ? '' : JSON.stringify(v));
+
+// Why the tool failed: the message only, never the source or the stack a Catch message also carries.
+function reasonOf(msg) {
+    const e = msg.error;
+    return textOf(e && typeof e === 'object' && e.message !== undefined ? e.message : e)
+        || textOf(msg.payload) || 'The tool failed without saying why.';
+}
 
 module.exports = function (RED) {
 
@@ -18,6 +30,7 @@ module.exports = function (RED) {
         RED.nodes.createNode(this, config);
         const node = this;
         const status = config.send === 'status';
+        const failure = config.send === 'error';
         let sent = 0;
         let passed = 0;
         let timer = null;
@@ -36,6 +49,12 @@ module.exports = function (RED) {
             if (!server) {
                 // Timed out, cancelled by the client, or answered already: nothing waits for it.
                 node.status({ fill: 'yellow', shape: 'ring', text: 'no call waiting' });
+                later(3000, idle);
+                return;
+            }
+            if (failure) {
+                server.failMCPCall(callId, reasonOf(msg));
+                node.status({ fill: 'red', shape: 'dot', text: 'error sent' });
                 later(3000, idle);
                 return;
             }

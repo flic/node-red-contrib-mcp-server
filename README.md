@@ -79,7 +79,10 @@ Palette names first, with the node type (what flow JSON says) in brackets.
   your flow here with `msg._mcpCallId` intact (from the originating MCP In message) and
   `msg.payload` set to the result. The call is found by that id alone, whatever MCP In and MCP
   Server it came in through, so the node has no server to choose (4.0.0; a node saved with one
-  keeps it, unused). **Send** *a status line* instead tells the client how the call is going
+  keeps it, unused). **Send** *an error* (4.4.0) ends the call as failed, with the reason from
+  `msg.error.message`, or `msg.payload` when there is no `msg.error`: wire a Catch node for the tool's
+  flow there, and the model reads what went wrong at once instead of waiting for the timeout. The
+  text goes to the client as it is. **Send** *a status line* instead tells the client how the call is going
   before the answer: `msg.payload` goes as a `notifications/progress` line. Wire an LLM-Agent's
   status output there, so the one who asked can follow which tools it uses. Only a client that sent
   a `progressToken` and accepts `text/event-stream` hears it (see [Protocol](#protocol)); anything
@@ -380,7 +383,8 @@ is what `2026-07-28` asks for anyway.
   closes the connection cancels its call: the call waiting for MCP Out is let go at once.
 - **Tools:** `tools/list` is in name order. An MCP In with a **Title** lists it as `title`, the name
   people see. An unknown tool is a protocol error with `-32602`; arguments that do not fit the schema
-  are a tool result with `isError`, which the model can read and correct.
+  are a tool result with `isError`, which the model can read and correct, and so is an error a flow
+  sends through MCP Out.
 
 One exception to plain JSON (3.6.0): a `tools/call` whose `_meta` holds a `progressToken`, from a client that
 accepts `text/event-stream`, is answered as a stream once an **MCP Out** set to *a status line*

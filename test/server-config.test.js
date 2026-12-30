@@ -366,6 +366,39 @@ describe('MCP Out (4.0.0)', function () {
         await pending;
         assert.strictEqual(pendingCalls.serverOf(id), undefined);
     });
+    it('as an error: fails the call with the reason, over MCP and for a caller in this Node-RED (4.4.0)', async function () {
+        const loaded = loadServer({ id: 'se', path: 'e' });
+        const s = loaded.node;
+        const statuses = [];
+        s.status = x => statuses.push(x.text);
+        const out = make({ send: 'error' });
+        let msg;
+        s.registerMCPTool('t', 'T', { type: 'object', properties: {} }, 5, '', 'in1');
+        s.on('mcp_tool_t', ev => setImmediate(() => out.emit('input', Object.assign({ _mcpCallId: ev._mcpCallId }, msg))));
+        const said = async m => { msg = m; return (await s.callTool('t', {}, null, {})).message; };
+
+        // As a Catch node sends it: msg.error beside whatever payload the flow had got to.
+        msg = { payload: { half: 'done' }, error: { message: 'connect ECONNREFUSED', source: { id: 'n1', type: 'http request' } } };
+        assert.deepStrictEqual(await s.callTool('t', {}, null, {}), { ok: false, code: -32000, message: 'connect ECONNREFUSED' });
+        assert.strictEqual(out._status.text, 'error sent');
+        const rpc = await loaded.call('/mcp/e', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 't', arguments: {} } });
+        assert.deepStrictEqual(rpc.result.content, [{ type: 'text', text: 'connect ECONNREFUSED' }]);
+        assert.strictEqual(rpc.result.isError, true);
+        assert.strictEqual(statuses.pop(), 'tool error', 'not called a timeout');
+
+        // Sent by the flow itself, without a Catch: the payload is the reason.
+        assert.strictEqual(await said({ payload: 'No such room' }), 'No such room');
+        assert.strictEqual(await said({ payload: { code: 7 } }), '{"code":7}');
+        assert.strictEqual(await said({ payload: 'x', error: 'plain text' }), 'plain text');
+        assert.strictEqual(await said({}), 'The tool failed without saying why.');
+
+        // The first answer wins, and one without a call belongs to another way out.
+        out.emit('input', { _mcpCallId: 'gone', error: { message: 'late' } });
+        assert.strictEqual(out._status.text, 'no call waiting');
+        out.emit('input', { error: { message: 'another flow' } });
+        assert.strictEqual(out._status.text, '1 without _mcpCallId, passed over');
+        out.emit('close');
+    });
     it('as a status line: sends the payload for the call, counts what went, and drops the rest quietly', function () {
         const seen = [];
         const server = { progressMCPCall: (id, t) => { seen.push([id, t]); return id === 'live'; } };

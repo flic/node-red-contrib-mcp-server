@@ -8,7 +8,7 @@ const pkgVersion = require('../package.json').version;
 
 const { createMcpAuth }              = require('../lib/mcp-auth');
 const { createHttpGuards, hostFilter, hostRegistry } = require('../lib/http-guards');
-const { toolOk, respond, unknownTool } = require('../lib/tool-result');
+const { toolOk, respond, rpcErr, unknownTool } = require('../lib/tool-result');
 const { handleRpc }                  = require('../lib/mcp-rpc');
 const { parseSkill }                 = require('../lib/skills');
 const { requiredScopeChallenge, advertisedScopes,
@@ -373,6 +373,10 @@ module.exports = function (RED) {
                 // for an object payload is its JSON — mcp-call parses that back.
                 return Array.isArray(content) ? respond({ content: content }) : toolOk(content);
             } catch (e) {
+                if (e.toolError) {
+                    node.status({ fill: 'red', shape: 'dot', text: 'tool error' });
+                    return rpcErr(-32000, e.message);
+                }
                 node.status({ fill: 'red', shape: 'dot', text: 'timeout' });
                 return toolOk(JSON.stringify({
                     error: e.message === 'timeout' ? 'Tool timed out: ' + toolName : e.message
@@ -412,6 +416,16 @@ module.exports = function (RED) {
             delete node.mcpPendingCalls[callId];
             pendingCalls.remove(callId);
             pending.resolve(content);
+        };
+
+        // The flow says the tool failed, and why (4.4.0). toolError tells it from a timeout or a cancel.
+        node.failMCPCall = function (callId, reason) {
+            const pending = node.mcpPendingCalls[callId];
+            if (!pending) return;
+            clearTimeout(pending.timer);
+            delete node.mcpPendingCalls[callId];
+            pendingCalls.remove(callId);
+            pending.reject(Object.assign(new Error(reason), { toolError: true }));
         };
 
         const { rateLimit, maxBody, jsonBody } = createHttpGuards({ warn: msg => node.warn(msg) });

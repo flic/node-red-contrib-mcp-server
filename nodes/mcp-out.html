@@ -7,6 +7,7 @@
         <label for="node-input-send"><i class="fa fa-reply"></i> Send</label>
         <select id="node-input-send" style="width:70%">
             <option value="answer">the answer: the call is done</option>
+            <option value="error">an error: the call failed</option>
             <option value="status">a status line: the call goes on</option>
         </select>
     </div>
@@ -17,8 +18,8 @@
 </script>
 
 <script type="text/html" data-help-name="ftb-mcp-out">
-    <p>Sends to the MCP client whose tool call a message belongs to: the call's answer, or a
-    status line about how it is going. The call is found by <code>msg._mcpCallId</code>, whatever
+    <p>Sends to the MCP client whose tool call a message belongs to: the call's answer, an
+    error, or a status line about how it is going. The call is found by <code>msg._mcpCallId</code>, whatever
     <code>MCP In</code> and MCP Server it came in through, so one MCP Out can serve them all.</p>
     <h3>Inputs</h3>
     <dl class="message-properties">
@@ -31,7 +32,7 @@
     <h3>Send: the answer</h3>
     <p>Answers the call and ends it. The first answer wins; a later one for the same call, or one
     for a call that timed out or that the client gave up, finds nothing waiting (status
-    <em>no call waiting</em>). A message without <code>_mcpCallId</code> is an error.
+    <em>no call waiting</em>). A message without <code>_mcpCallId</code> is passed over and counted in the status.
     <code>msg.payload</code> becomes the tool result by its shape:</p>
     <ul>
         <li>empty (<code>null</code>/<code>undefined</code>/<code>''</code>/<code>[]</code>) — replaced with
@@ -46,6 +47,16 @@
     </ul>
     <p>No timeout handling is needed here: the <code>MCP In</code> node's own <b>Timeout</b> fails
     a call that is never answered.</p>
+    <h3>Send: an error</h3>
+    <p>Ends the call as failed, with the reason, so the model can correct itself or tell the person
+    instead of waiting for the timeout. Wire a <code>catch</code> node here, set to the nodes of the
+    tool's flow. The reason is <code>msg.error.message</code>, which the catch node sets, or
+    <code>msg.error</code> when it is a string; without it, <code>msg.payload</code>. For a text of
+    your own, set <code>msg.error</code> to it in a change node in between.</p>
+    <p>The text goes to the client as it is, and an error message can hold an address or a file path.
+    A catch node only hears errors reported with their message: in a function node, <code>throw</code> or
+    <code>node.error("…", msg)</code>, not <code>node.error("…")</code>. The first answer wins here
+    too, and an error in a flow that no tool call started is passed over.</p>
     <h3>Send: a status line</h3>
     <p>Sends <code>msg.payload</code> (a string, at most 500 characters; anything else as JSON) as
     MCP's <code>notifications/progress</code>, before the answer. Wire an LLM-Agent's status output
@@ -71,10 +82,10 @@
         outputs   : 0,
         icon      : 'font-awesome/fa-sign-in',
         paletteLabel: 'MCP Out',
-        label     : function () { return this.name || (this.send === 'status' ? 'MCP Out: status' : 'MCP Out'); },
+        label     : function () { return this.name || (this.send === 'status' ? 'MCP Out: status' : this.send === 'error' ? 'MCP Out: error' : 'MCP Out'); },
         oneditprepare: function () {
             if (!this.send) $('#node-input-send').val('answer');
-            function show() { $('.mcp-out-answer').toggle($('#node-input-send').val() !== 'status'); }
+            function show() { $('.mcp-out-answer').toggle($('#node-input-send').val() === 'answer'); }
             $('#node-input-send').on('change', show);
             show();
         }

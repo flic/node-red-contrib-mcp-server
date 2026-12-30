@@ -22,6 +22,10 @@ Each `mcp-server` node already carries a server-level **Instructions** descripti
 that integration does — it's what an MCP client sees before it even lists tools, distinct
 from the per-tool descriptions on each `mcp-in` node.
 
+The Jellyfin, Calibre, Radarr, Seerr and Sonarr flows end in a Catch node wired to an `MCP Out` set to
+*an error* (4.4.0): a service that is down or refuses the request reaches the client as a failed call
+with the reason, not as an empty result.
+
 ## Importing
 
 1. In the Node-RED editor: **Menu → Import**, paste or select the file.

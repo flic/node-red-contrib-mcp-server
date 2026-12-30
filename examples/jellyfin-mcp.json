@@ -47,7 +47,7 @@
     "type": "function",
     "z": "tab-jellyfin-mcp",
     "name": "Build request",
-    "func": "const base = env.get('JELLYFIN_URL');\nconst key = env.get('JELLYFIN_API_KEY');\nconst userId = env.get('JELLYFIN_USER_ID');\nif (!base || !key) { node.error('JELLYFIN_URL or JELLYFIN_API_KEY not set'); return null; }\nconst { query, media_type, limit } = msg.payload;\nif (media_type === 'Episode') {\n  let series = null;\n  try {\n    const sp = new URLSearchParams({ searchTerm: query, Recursive: 'true', Limit: '1', IncludeItemTypes: 'Series' });\n    if (userId) sp.set('UserId', userId);\n    const u = new URL(`${base}/Items?${sp}`);\n    const port = u.port ? parseInt(u.port) : (u.protocol === 'https:' ? 443 : 80);\n    const mod = u.protocol === 'https:' ? https : http;\n    const sd = await Promise.race([\n      new Promise((resolve, reject) => {\n        const req = mod.request({ hostname: u.hostname, port, path: u.pathname + u.search, method: 'GET', headers: { 'X-Emby-Token': key } }, res => {\n          let d = ''; res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d)); } catch(e) { reject(e); } });\n        });\n        req.on('error', reject); req.end();\n      }),\n      new Promise((_, reject) => setTimeout(() => reject(new Error('lookup timeout')), 4000))\n    ]);\n    series = sd.Items?.[0] || null;\n  } catch(e) { node.warn('Series lookup: ' + e.message); }\n  if (series) {\n    const ep = new URLSearchParams({ Recursive: 'true', Limit: String(limit || 10), Fields: 'Overview,SeriesName,SeasonName,IndexNumber,ParentIndexNumber' });\n    if (userId) ep.set('UserId', userId);\n    msg.url = `${base}/Shows/${series.Id}/Episodes?${ep}`;\n  } else {\n    const params = new URLSearchParams({ searchTerm: query, Recursive: 'true', Limit: String(limit || 10), IncludeItemTypes: 'Episode', Fields: 'Overview,SeriesName,SeasonName,IndexNumber,ParentIndexNumber' });\n    if (userId) params.set('UserId', userId);\n    msg.url = `${base}/Items?${params}`;\n  }\n} else {\n  const params = new URLSearchParams({ searchTerm: query, Recursive: 'true', Limit: String(limit || 10), Fields: 'Overview,SeriesName,SeasonName,IndexNumber,ParentIndexNumber,ChildCount' });\n  if (media_type) params.set('IncludeItemTypes', media_type);\n  if (userId) params.set('UserId', userId);\n  msg.url = `${base}/Items?${params}`;\n}\nmsg.headers = { 'X-Emby-Token': key };\nreturn msg;",
+    "func": "const base = env.get('JELLYFIN_URL');\nconst key = env.get('JELLYFIN_API_KEY');\nconst userId = env.get('JELLYFIN_USER_ID');\nif (!base || !key) { node.error('JELLYFIN_URL or JELLYFIN_API_KEY not set', msg); return null; }\nconst { query, media_type, limit } = msg.payload;\nif (media_type === 'Episode') {\n  let series = null;\n  try {\n    const sp = new URLSearchParams({ searchTerm: query, Recursive: 'true', Limit: '1', IncludeItemTypes: 'Series' });\n    if (userId) sp.set('UserId', userId);\n    const u = new URL(`${base}/Items?${sp}`);\n    const port = u.port ? parseInt(u.port) : (u.protocol === 'https:' ? 443 : 80);\n    const mod = u.protocol === 'https:' ? https : http;\n    const sd = await Promise.race([\n      new Promise((resolve, reject) => {\n        const req = mod.request({ hostname: u.hostname, port, path: u.pathname + u.search, method: 'GET', headers: { 'X-Emby-Token': key } }, res => {\n          let d = ''; res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d)); } catch(e) { reject(e); } });\n        });\n        req.on('error', reject); req.end();\n      }),\n      new Promise((_, reject) => setTimeout(() => reject(new Error('lookup timeout')), 4000))\n    ]);\n    series = sd.Items?.[0] || null;\n  } catch(e) { node.warn('Series lookup: ' + e.message); }\n  if (series) {\n    const ep = new URLSearchParams({ Recursive: 'true', Limit: String(limit || 10), Fields: 'Overview,SeriesName,SeasonName,IndexNumber,ParentIndexNumber' });\n    if (userId) ep.set('UserId', userId);\n    msg.url = `${base}/Shows/${series.Id}/Episodes?${ep}`;\n  } else {\n    const params = new URLSearchParams({ searchTerm: query, Recursive: 'true', Limit: String(limit || 10), IncludeItemTypes: 'Episode', Fields: 'Overview,SeriesName,SeasonName,IndexNumber,ParentIndexNumber' });\n    if (userId) params.set('UserId', userId);\n    msg.url = `${base}/Items?${params}`;\n  }\n} else {\n  const params = new URLSearchParams({ searchTerm: query, Recursive: 'true', Limit: String(limit || 10), Fields: 'Overview,SeriesName,SeasonName,IndexNumber,ParentIndexNumber,ChildCount' });\n  if (media_type) params.set('IncludeItemTypes', media_type);\n  if (userId) params.set('UserId', userId);\n  msg.url = `${base}/Items?${params}`;\n}\nmsg.headers = { 'X-Emby-Token': key };\nreturn msg;",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -68,6 +68,7 @@
     "url": "",
     "tls": "",
     "persist": false,
+    "senderr": true,
     "proxy": "",
     "authType": "",
     "x": 520,
@@ -79,7 +80,7 @@
     "type": "function",
     "z": "tab-jellyfin-mcp",
     "name": "Format response",
-    "func": "if (msg.statusCode >= 400) { msg.payload = { error: `HTTP ${msg.statusCode}` }; return msg; }\nconst base = env.get('JELLYFIN_URL');\nconst key = env.get('JELLYFIN_API_KEY');\nconst fetchSeasonCount = (id) => new Promise(resolve => {\n  try {\n    const u = new URL(`${base}/Shows/${id}/Seasons`);\n    const port = u.port ? parseInt(u.port) : (u.protocol === 'https:' ? 443 : 80);\n    const mod = u.protocol === 'https:' ? https : http;\n    const req = mod.request({ hostname: u.hostname, port, path: u.pathname + u.search, method: 'GET', headers: { 'X-Emby-Token': key } }, res => {\n      let d = ''; res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d).TotalRecordCount || 0); } catch(e) { resolve(0); } });\n    });\n    req.on('error', () => resolve(0)); req.setTimeout(3000, () => { req.destroy(); resolve(0); }); req.end();\n  } catch(e) { resolve(0); }\n});\nconst items = await Promise.all((msg.payload.Items || []).map(async i => {\n  const item = { id: i.Id, name: i.Name, type: i.Type, year: i.ProductionYear || null, overview: i.Overview ? i.Overview.slice(0, 200) : null };\n  if (i.SeriesName) item.seriesName = i.SeriesName;\n  if (i.SeasonName) item.seasonName = i.SeasonName;\n  if (i.ParentIndexNumber != null) item.seasonNumber = i.ParentIndexNumber;\n  if (i.IndexNumber != null) item.episodeNumber = i.IndexNumber;\n  if (i.Type === 'Series') item.seasonCount = await fetchSeasonCount(i.Id);\n  return item;\n}));\nmsg.payload = JSON.stringify({ total: msg.payload.TotalRecordCount, items });\nreturn msg;",
+    "func": "if (msg.statusCode >= 400) { node.error(`Jellyfin answered HTTP ${msg.statusCode}${msg.payload && msg.payload.message ? ': ' + msg.payload.message : ''}`, msg); return null; }\nconst base = env.get('JELLYFIN_URL');\nconst key = env.get('JELLYFIN_API_KEY');\nconst fetchSeasonCount = (id) => new Promise(resolve => {\n  try {\n    const u = new URL(`${base}/Shows/${id}/Seasons`);\n    const port = u.port ? parseInt(u.port) : (u.protocol === 'https:' ? 443 : 80);\n    const mod = u.protocol === 'https:' ? https : http;\n    const req = mod.request({ hostname: u.hostname, port, path: u.pathname + u.search, method: 'GET', headers: { 'X-Emby-Token': key } }, res => {\n      let d = ''; res.on('data', c => d += c); res.on('end', () => { try { resolve(JSON.parse(d).TotalRecordCount || 0); } catch(e) { resolve(0); } });\n    });\n    req.on('error', () => resolve(0)); req.setTimeout(3000, () => { req.destroy(); resolve(0); }); req.end();\n  } catch(e) { resolve(0); }\n});\nconst items = await Promise.all((msg.payload.Items || []).map(async i => {\n  const item = { id: i.Id, name: i.Name, type: i.Type, year: i.ProductionYear || null, overview: i.Overview ? i.Overview.slice(0, 200) : null };\n  if (i.SeriesName) item.seriesName = i.SeriesName;\n  if (i.SeasonName) item.seasonName = i.SeasonName;\n  if (i.ParentIndexNumber != null) item.seasonNumber = i.ParentIndexNumber;\n  if (i.IndexNumber != null) item.episodeNumber = i.IndexNumber;\n  if (i.Type === 'Series') item.seasonCount = await fetchSeasonCount(i.Id);\n  return item;\n}));\nmsg.payload = JSON.stringify({ total: msg.payload.TotalRecordCount, items });\nreturn msg;",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -140,6 +141,7 @@
     "url": "",
     "tls": "",
     "persist": false,
+    "senderr": true,
     "proxy": "",
     "authType": "",
     "x": 530,
@@ -151,7 +153,7 @@
     "type": "function",
     "z": "tab-jellyfin-mcp",
     "name": "Format response",
-    "func": "if (msg.statusCode >= 400) { msg.payload = { error: `HTTP ${msg.statusCode}` }; return msg; }\nmsg.payload = `![poster](${msg.imageUrl})`;\nreturn msg;",
+    "func": "if (msg.statusCode >= 400) { node.error(`Jellyfin answered HTTP ${msg.statusCode}${msg.payload && msg.payload.message ? ': ' + msg.payload.message : ''}`, msg); return null; }\nmsg.payload = `![poster](${msg.imageUrl})`;\nreturn msg;",
     "outputs": 1,
     "noerr": 0,
     "initialize": "",
@@ -169,6 +171,35 @@
     "mcpServer": "jf-server",
     "x": 920,
     "y": 200,
+    "wires": []
+  },
+  {
+    "id": "jf-catch",
+    "type": "catch",
+    "z": "tab-jellyfin-mcp",
+    "name": "Tool errors",
+    "scope": [
+      "jf-fn-search-req",
+      "jf-fn-search-resp",
+      "jf-fn-poster-req",
+      "jf-fn-poster-resp",
+      "jf-http-search",
+      "jf-http-poster"
+    ],
+    "uncaught": false,
+    "x": 720,
+    "y": 320,
+    "wires": [["jf-out-error"]]
+  },
+  {
+    "id": "jf-out-error",
+    "type": "ftb-mcp-out",
+    "z": "tab-jellyfin-mcp",
+    "name": "",
+    "send": "error",
+    "emptyMessage": "No results found.",
+    "x": 920,
+    "y": 320,
     "wires": []
   }
 ]

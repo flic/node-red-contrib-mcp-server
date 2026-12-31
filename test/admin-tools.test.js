@@ -292,4 +292,23 @@ describe('lib/admin/tools', function () {
         assert.deepStrictEqual(await runTool(tool('list_flows'), {}, ctx),
             { ok: false, error: 'The admin token lacks the "flows.read" permission.' });
     });
+
+    it('declares every required key in properties across all admin tool schemas', function () {
+        const walk = (schema, where) => {
+            if (!schema || typeof schema !== 'object') return;
+            if (Array.isArray(schema.required)) {
+                assert.ok(schema.properties && typeof schema.properties === 'object', `${where}: missing properties`);
+                for (const key of schema.required) {
+                    assert.ok(Object.prototype.hasOwnProperty.call(schema.properties, key), `${where}: required key "${key}" missing from properties`);
+                }
+            }
+            if (schema.properties && typeof schema.properties === 'object') {
+                for (const [k, v] of Object.entries(schema.properties)) walk(v, `${where}.${k}`);
+            }
+            if (schema.items) walk(schema.items, `${where}[]`);
+        };
+        for (const t of Object.values(GROUPS).flat()) {
+            walk(t.inputSchema, t.name);
+        }
+    });
 });

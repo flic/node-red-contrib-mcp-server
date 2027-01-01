@@ -110,8 +110,8 @@ const FORMATS = {
         for (const r of body.records) {                          // newest first, so the first one of a film stands
             if (seen.has(r.movieId)) continue;
             seen.add(r.movieId);
-            const m = r.movie || {};
-            downloads.push({ date: r.date, movie_id: or(r.movieId), title: m.title || or(r.sourceTitle), year: or(m.year), quality: qualityOf(r), has_file: m.hasFile === true });
+            const m = r.movie || {};                             // the history's film has no hasFile, only the file's id
+            downloads.push({ date: r.date, movie_id: or(r.movieId), title: m.title || or(r.sourceTitle), year: or(m.year), quality: qualityOf(r), has_file: m.movieFileId > 0 });
         }
         return capped('downloads', downloads, a.limit || 10);
     }],

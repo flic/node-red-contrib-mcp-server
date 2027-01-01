@@ -55,11 +55,12 @@ test('sonarr_recent groups a season and counts an upgraded episode once', () => 
 
 test('radarr_recent: upgraded film once, deleted film by its source title', () => {
     const r = L.format('radarr_recent', {}, { records: [
-        { date: '2026-12-30T12:00:00Z', movieId: 2, movie: { title: 'M', year: 1966, hasFile: true } },
-        { date: '2026-12-29T12:00:00Z', movieId: 2, movie: { title: 'M', year: 1966, hasFile: true } },
+        { date: '2026-12-30T12:00:00Z', movieId: 2, movie: { title: 'M', year: 1966, movieFileId: 7 } },
+        { date: '2026-12-29T12:00:00Z', movieId: 2, movie: { title: 'M', year: 1966, movieFileId: 7 } },
         { date: '2026-12-28T12:00:00Z', movieId: 9, sourceTitle: 'Gone.2020.1080p' },
+        { date: '2026-12-27T12:00:00Z', movieId: 3, movie: { title: 'Deleted', movieFileId: 0 } },
     ] }, NOW);
-    assert.deepEqual(r.downloads.map((x) => [x.title, x.has_file]), [['M', true], ['Gone.2020.1080p', false]]);
+    assert.deepEqual(r.downloads.map((x) => [x.title, x.has_file]), [['M', true], ['Gone.2020.1080p', false], ['Deleted', false]]);
 });
 
 test('queue: why it is stuck, and an empty queue', () => {

@@ -10,10 +10,10 @@ other custom module.
 | `calibre-mcp.json` | Calibre-Web ebook library | `/mcp/calibre` |
 | `docker-mcp.json` | Docker container list/start/stop/restart/logs | `/mcp/docker` |
 | `music-mcp.json` | Music Assistant playback control | `/mcp/music` |
-| `radarr-mcp.json` | Radarr movie search/lookup | `/mcp/radarr` |
+| `radarr-mcp.json` | Radarr film library, read only: list, recent downloads, queue, releases — generated from `examples-src/arr/` | `/mcp/radarr` |
 | `rest980-mcp.json` | iRobot Roomba control (via rest980) | `/mcp/roomba` |
 | `seerr-mcp.json` | Overseerr media requests | `/mcp/seerr` |
-| `sonarr-mcp.json` | Sonarr TV series/episodes | `/mcp/sonarr` |
+| `sonarr-mcp.json` | Sonarr TV library, read only: series, episodes, recent downloads, queue, calendar, missing — generated from `examples-src/arr/` | `/mcp/sonarr` |
 | `sl-mcp.json` | Stockholm public transport (SL): departures, disruptions, journey planning — generated from `examples-src/sl/` in the GitHub repo (not part of the npm package), needs Node-RED ≥ 5.0 | `/mcp/sl` |
 | `spotify-mcp.json` | Spotify playback + search (includes an OAuth callback flow) | `/mcp/spotify` |
 | `admin-and-call.json` | Node-RED administration over MCP (`MCP Admin`, output to a debug node), and `MCP Call` listing that server's tools from a flow | `/mcp/nodered` |

@@ -85,3 +85,35 @@ test('a page that is not data is an error, never an empty list', () => {
     assert.throws(() => L.format('sonarr_get_missing', {}, {}, NOW), /Sonarr returned/);
     assert.equal(L.httpError('Radarr', 401, { message: 'Unauthorized' }), 'Radarr answered HTTP 401: Unauthorized');
 });
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { build } = require('./build.js');
+for (const s of ['sonarr', 'radarr']) test(`${s} flow`, () => {
+    const nodes = build(s);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(__dirname, `../../examples/${s}-mcp.json`), 'utf8')), nodes);
+    const ins = nodes.filter((n) => n.type === 'ftb-mcp-in');
+    assert.equal(ins.length, s === 'sonarr' ? 6 : 5);
+    assert.ok(ins.every((n) => n.access === 'read' && n.world === 'closed'));
+    for (const f of nodes.filter((n) => n.type === 'function')) new Function('msg', 'node', 'env', f.func);
+    const c = nodes.find((n) => n.type === 'catch');
+    assert.deepEqual([...c.scope].sort(), nodes.filter((n) => ['function', 'http request'].includes(n.type)).map((n) => n.id).sort());
+    assert.ok(!/furtenbach|192\.168\./.test(JSON.stringify(nodes)));
+});
+
+test('the function nodes: a request, an answer, and an error for the Catch node', () => {
+    const fn = (name) => new Function('msg', 'node', 'env', build('radarr').find((n) => n.type === 'function' && n.name === name && n.id.includes('recent')).func);
+    const errors = [];
+    const node = { error: (m) => errors.push(m) };
+    const env = { get: (k) => ({ RADARR_URL: 'http://x', RADARR_API_KEY: 'k' })[k] };
+    const msg = fn('Build request')({ payload: { limit: 1 }, _mcpCallId: 'c' }, node, env);
+    assert.match(msg.url, /^http:\/\/x\/api\/v3\/history\?/);
+    const out = fn('Format response')({ ...msg, statusCode: 200, payload: { records: [{ date: 'd', movieId: 1, movie: { title: 'M' } }, { date: 'd', movieId: 2, movie: { title: 'N' } }] } }, node, env);
+    assert.deepEqual([JSON.parse(out.payload).total, JSON.parse(out.payload).shown, out._mcpCallId], [2, 1, 'c']);
+    assert.ok(!out.headers, 'the key must not travel on with the answer');
+    assert.equal(fn('Format response')({ statusCode: 401, payload: { message: 'Unauthorized' } }, node, env), null);
+    assert.equal(fn('Build request')({ payload: {} }, node, { get: () => '' }), null);
+    // senderr: an unreachable service comes here too, with the error's code as the status.
+    assert.equal(fn('Format response')({ statusCode: 'ECONNREFUSED', payload: 'RequestError: connect ECONNREFUSED' }, node, env), null);
+    assert.deepEqual(errors.slice(0, 2), ['Radarr answered HTTP 401: Unauthorized', 'RADARR_URL not set']);
+});

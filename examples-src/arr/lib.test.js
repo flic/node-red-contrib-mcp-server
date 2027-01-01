@@ -86,6 +86,45 @@ test('a page that is not data is an error, never an empty list', () => {
     assert.equal(L.httpError('Radarr', 401, { message: 'Unauthorized' }), 'Radarr answered HTTP 401: Unauthorized');
 });
 
+test('titles match without their punctuation', () => {
+    const lib = ['Avengers: Infinity War', 'Ant-Man', 'Stargate SG-1', 'Will & Grace', 'M*A*S*H'].map((title, id) => ({ id, title }));
+    const hit = (title) => L.format('radarr_list_movies', { title }, lib, NOW).movies.map((m) => m.title);
+    assert.deepEqual(hit('avengers infinity war'), ['Avengers: Infinity War']);
+    assert.deepEqual(hit('Ant Man'), ['Ant-Man']);
+    assert.deepEqual(hit('stargate sg1'), ['Stargate SG-1']);
+    assert.deepEqual(hit('will and grace'), ['Will & Grace']);
+    assert.deepEqual(hit('MASH'), ['M*A*S*H']);
+    assert.deepEqual(hit('?!'), [], 'nothing but punctuation must not match everything');
+});
+
+test('a calendar\'s last day counts', () => {
+    for (const t of ['sonarr_get_calendar', 'radarr_get_calendar']) {
+        const q = new URL(u(t, { start_date: '2027-01-31', end_date: '2027-01-31' })).searchParams;
+        assert.deepEqual([q.get('start'), q.get('end')], ['2027-01-31', '2027-02-01']);
+    }
+});
+
+test('a series with nothing monitored is not complete', () => {
+    const body = [{ id: 1, title: 'Farscape', statistics: { episodeCount: 0, episodeFileCount: 0, totalEpisodeCount: 90 } }];
+    assert.equal(L.format('sonarr_get_series', { incomplete: false }, body, NOW).total, 0);
+    assert.equal(L.format('sonarr_get_series', {}, body, NOW).series[0].episodes_in_all, 90);
+});
+
+test('episodes: a summary per season, the whole list for one season', () => {
+    const ep = (seasonNumber, episodeNumber, hasFile, airDateUtc) => ({ seasonNumber, episodeNumber, hasFile, airDateUtc, monitored: false });
+    const body = [ep(1, 1, true, '2020-01-01T00:00:00Z'), ep(1, 2, false, '2020-01-08T00:00:00Z'), ep(2, 1, false, '2027-06-01T00:00:00Z'), ep(2, 2, false, undefined)];
+    assert.deepEqual(L.format('sonarr_get_episodes', { series_id: 1 }, body, NOW), { total: 2, shown: 2, seasons: [
+        { season: 1, episodes: 2, downloaded: 1, missing: [2], not_aired: 0 },
+        { season: 2, episodes: 2, downloaded: 0, missing: [], not_aired: 2 },
+    ] });
+    assert.equal(L.format('sonarr_get_episodes', { series_id: 1, season_number: 1 }, body.slice(0, 2), NOW).episodes.length, 2);
+});
+
+test('the queue asks for downloads that match no title too', () => {
+    assert.equal(new URL(u('radarr_get_queue')).searchParams.get('includeUnknownMovieItems'), 'true');
+    assert.equal(new URL(u('sonarr_get_queue')).searchParams.get('includeUnknownSeriesItems'), 'true');
+});
+
 const fs = require('node:fs');
 const path = require('node:path');
 const { build } = require('./build.js');

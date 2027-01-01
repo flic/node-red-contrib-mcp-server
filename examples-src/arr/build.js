@@ -21,15 +21,15 @@ const SERVICES = {
         instructions: 'The TV library in Sonarr: what there is (sonarr_get_series, sonarr_get_episodes), what was downloaded lately (sonarr_recent), '
             + `what is downloading or stuck (sonarr_get_queue), what airs soon (sonarr_get_calendar) and what is missing (sonarr_get_missing). ${TIMES} ${ORDERS}`,
         tools: [
-            ['series', 'Get series', 'sonarr_get_series', 'TV series in the library, by title: year, status, monitored, and how many of the aired episodes are downloaded. Filter on title or on incomplete series. The id is what sonarr_get_episodes takes.',
-                { series_id: int('Only this series, by its Sonarr id'), title: TITLE, incomplete: { type: 'boolean', description: 'true: only series with aired episodes missing; false: only complete ones' } }],
-            ['episodes', 'Get episodes', 'sonarr_get_episodes', 'The episodes of one series, and which of them are downloaded (has_file).',
+            ['series', 'Get series', 'sonarr_get_series', 'TV series in the library, by title: year, status, monitored, and episode counts. episodes counts only aired episodes that are monitored or downloaded, episodes_in_all every one, unaired and specials too. Filter on title or on incomplete series. For what one series really lacks, take its id to sonarr_get_episodes.',
+                { series_id: int('Only this series, by its Sonarr id'), title: TITLE, incomplete: { type: 'boolean', description: 'true: only series with monitored, aired episodes missing; false: only those with none missing' } }],
+            ['episodes', 'Get episodes', 'sonarr_get_episodes', 'The episodes of one series. Without season_number: a line per season with how many are downloaded, the numbers of the aired episodes that are missing (monitored or not), and how many have not aired; season 0 is specials. With season_number: every episode of that season.',
                 { series_id: int('From sonarr_get_series'), season_number: int('Only this season', 0) }, ['series_id']],
             ['recent', 'Recent downloads', 'sonarr_recent', 'What was downloaded most recently, newest first, one line per season of a series with the episode numbers that came. Use it for "what is new" and "the latest episode". total counts the seasons among the last 200 imports.',
                 { limit: int('Max lines (default 10)', 1, 50) }],
             ['queue', 'Download queue', 'sonarr_get_queue', 'Episodes downloading now: percent, time left, and why one is stuck (problem). total 0 means nothing is downloading.', {}],
             ['calendar', 'Calendar', 'sonarr_get_calendar', 'Monitored episodes airing in a period, by default the next 7 days.',
-                { start_date: day('YYYY-MM-DD (default today)'), end_date: day('YYYY-MM-DD (default 7 days after the start)') }],
+                { start_date: day('YYYY-MM-DD (default today)'), end_date: day('YYYY-MM-DD, that day included (default 7 days from the start)') }],
             ['missing', 'Missing episodes', 'sonarr_get_missing', 'Episodes that have aired but are not downloaded, latest first. Counts only monitored episodes; total is the full count.',
                 { limit: int('Max episodes (default 50)', 1, 200) }],
         ],
@@ -47,7 +47,7 @@ const SERVICES = {
                 { limit: int('Max films (default 10)', 1, 50) }],
             ['queue', 'Download queue', 'radarr_get_queue', 'Films downloading now: percent, time left, and why one is stuck (problem). total 0 means nothing is downloading.', {}],
             ['calendar', 'Calendar', 'radarr_get_calendar', 'Monitored films with a release in a period, by default the next 90 days: cinema, digital and physical dates apart. One of them falls in the period, the others may not.',
-                { start_date: day('YYYY-MM-DD (default today)'), end_date: day('YYYY-MM-DD (default 90 days after the start)') }],
+                { start_date: day('YYYY-MM-DD (default today)'), end_date: day('YYYY-MM-DD, that day included (default 90 days from the start)') }],
         ],
     },
 };
@@ -93,7 +93,7 @@ return msg;`),
                 ...fn, id: n('fn') + '-resp', name: 'Format response', x: 720, y, wires: [[n('out')]],
                 func: code(`delete msg.headers;
 if (msg.statusCode !== 200) throw new Error(L.httpError('${label}', msg.statusCode, msg.payload));
-msg.payload = JSON.stringify(L.format('${toolName}', msg.arrArgs, msg.payload));
+msg.payload = JSON.stringify(L.format('${toolName}', msg.arrArgs, msg.payload, new Date()));
 return msg;`),
             },
             { id: n('out'), type: 'ftb-mcp-out', z: Z, name: '', x: 920, y, wires: [] },

@@ -14,22 +14,23 @@ const query = (path, params) => {
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) q.set(k, String(v));
     return path + '?' + q;
 };
-// Without an end, the default number of days from the start asked for, not from today.
+// Both services take `end` as the very start of that day, so a last day asked for needs the day after.
+// Without one: the default number of days from the start asked for, not from today.
 const calendar = (a, now, days, extra) => {
     const start = a.start_date || isoDay(now.getTime());
-    return query('calendar', { start, end: a.end_date || isoDay(Date.parse(start) + days * DAY), unmonitored: false, ...extra });
+    return query('calendar', { start, end: isoDay(a.end_date ? Date.parse(a.end_date) + DAY : Date.parse(start) + days * DAY), unmonitored: false, ...extra });
 };
 
 const PATHS = {
     radarr_list_movies: () => 'movie',
     radarr_get_movie: (a) => `movie/${encodeURIComponent(a.radarr_id)}`,
     radarr_recent: () => query('history', { ...HISTORY, includeMovie: true }),
-    radarr_get_queue: () => query('queue', { pageSize: 100, includeMovie: true }),
+    radarr_get_queue: () => query('queue', { pageSize: 100, includeMovie: true, includeUnknownMovieItems: true }),
     radarr_get_calendar: (a, now) => calendar(a, now, 90),
     sonarr_get_series: (a) => (a.series_id == null ? 'series' : `series/${encodeURIComponent(a.series_id)}`),
     sonarr_get_episodes: (a) => query('episode', { seriesId: a.series_id, seasonNumber: a.season_number }),
     sonarr_recent: () => query('history', { ...HISTORY, includeSeries: true, includeEpisode: true }),
-    sonarr_get_queue: () => query('queue', { pageSize: 100, includeSeries: true, includeEpisode: true }),
+    sonarr_get_queue: () => query('queue', { pageSize: 100, includeSeries: true, includeEpisode: true, includeUnknownSeriesItems: true }),
     sonarr_get_calendar: (a, now) => calendar(a, now, 7, { includeSeries: true }),
     sonarr_get_missing: () => query('wanted/missing', {
         page: 1, pageSize: 200, includeSeries: true, monitored: true, sortKey: 'airDateUtc', sortDirection: 'descending',
@@ -49,8 +50,10 @@ const or = (v) => (v === undefined || v === '' ? null : v);
 const plain = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const byTitle = (a, b) => plain(a.title).localeCompare(plain(b.title));
 // The library's own title, the original one and the translated ones: "Den gode, den onde" finds the film too.
-const titleMatches = (item, wanted) => !wanted || [item.title, item.originalTitle, ...(item.alternateTitles || []).map((t) => t.title)]
-    .some((t) => plain(t).includes(plain(wanted)));
+// Letters and digits only: "Avengers Infinity War", "Ant Man" and "SG1" are how people ask.
+const letters = (s) => plain(s).replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+const titleMatches = (item, wanted) => !wanted || (letters(wanted) !== '' && [item.title, item.originalTitle, ...(item.alternateTitles || []).map((t) => t.title)]
+    .some((t) => letters(t).includes(letters(wanted))));
 const qualityOf = (r) => or(r.quality && r.quality.quality && r.quality.quality.name);
 
 const capped = (name, items, limit, total = items.length) => {
@@ -67,11 +70,13 @@ const queueFields = (r) => ({
     problem: r.errorMessage || (r.statusMessages || []).flatMap((m) => m.messages || []).join('; ') || null,
 });
 
+// Sonarr's episodeCount leaves out episodes that are neither monitored nor downloaded, so equal counts do
+// not prove a series complete; the per-season summary of sonarr_get_episodes does.
 function seriesOf(s) {
     const c = s.statistics || {};
     return {
         id: s.id, title: s.title, year: or(s.year), status: or(s.status), monitored: s.monitored === true,
-        seasons: or(c.seasonCount), episodes: or(c.episodeCount), episodes_downloaded: or(c.episodeFileCount),
+        seasons: or(c.seasonCount), episodes: or(c.episodeCount), episodes_downloaded: or(c.episodeFileCount), episodes_in_all: or(c.totalEpisodeCount),
     };
 }
 
@@ -121,12 +126,28 @@ const FORMATS = {
     sonarr_get_series: [(b, a) => (a.series_id == null ? isList(b) : isOne(b)), (a, body) => capped('series', [].concat(body)
         .filter((s) => titleMatches(s, a.title))
         .map(seriesOf)
-        .filter((s) => a.incomplete == null || ((s.episodes_downloaded || 0) < (s.episodes || 0)) === a.incomplete)
+        .filter((s) => a.incomplete == null || (s.episodes > 0 && (s.episodes_downloaded < s.episodes) === a.incomplete))
         .sort(byTitle))],
 
-    sonarr_get_episodes: [isList, (a, body) => capped('episodes', body.map((e) => ({
-        season: e.seasonNumber, episode: e.episodeNumber, title: or(e.title), air_date: or(e.airDate), has_file: e.hasFile === true, monitored: e.monitored === true,
-    })))],
+    // All episodes of a long series are more than a model's tool result holds: a summary, unless one season is asked for.
+    sonarr_get_episodes: [isList, (a, body, now) => {
+        if (a.season_number != null) {
+            return capped('episodes', body.map((e) => ({
+                season: e.seasonNumber, episode: e.episodeNumber, title: or(e.title), air_date: or(e.airDate), has_file: e.hasFile === true, monitored: e.monitored === true,
+            })));
+        }
+        const seasons = new Map();
+        for (const e of body) {
+            if (!seasons.has(e.seasonNumber)) seasons.set(e.seasonNumber, { season: e.seasonNumber, episodes: 0, downloaded: 0, missing: [], not_aired: 0 });
+            const s = seasons.get(e.seasonNumber);
+            s.episodes++;
+            if (e.hasFile) s.downloaded++;
+            else if (e.airDateUtc && Date.parse(e.airDateUtc) <= now.getTime()) s.missing.push(e.episodeNumber);
+            else s.not_aired++;
+        }
+        for (const s of seasons.values()) s.missing.sort((x, y) => x - y);
+        return capped('seasons', [...seasons.values()].sort((x, y) => x.season - y.season));
+    }],
 
     // One line per season of a series: a season downloaded at once would otherwise fill the list.
     sonarr_recent: [isPage, (a, body) => {
@@ -157,10 +178,10 @@ const FORMATS = {
 
 // A login page or a wrong address answers 200 too: anything but the expected shape is an error, since
 // an empty list would read as "nothing there".
-function format(tool, args, body) {
+function format(tool, args, body, now) {
     const [fits, shape] = FORMATS[tool];
     if (!fits(body, args || {})) throw new Error(`${serviceOf(tool)} returned something other than JSON data`);
-    return shape(args || {}, body);
+    return shape(args || {}, body, now);
 }
 
 function httpError(service, statusCode, body) {

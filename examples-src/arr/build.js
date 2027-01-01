@@ -11,7 +11,7 @@ const bundle = 'const L = (function () { const module = { exports: {} };\n' + li
 
 const int = (description, minimum, maximum) => ({ type: 'integer', ...(minimum === undefined ? {} : { minimum }), ...(maximum ? { maximum } : {}), description });
 const day = (description) => ({ type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description });
-const TITLE = { type: 'string', description: 'Only titles containing this. Original and translated titles count too; case and accents do not matter.' };
+const TITLE = { type: 'string', description: 'Only titles containing this. Give the English or original title: only some translated titles are known, so a translated one can miss films that are there. Case, accents and punctuation do not matter.' };
 const TIMES = 'Times are UTC.';
 const ORDERS = 'Read only: new titles are requested elsewhere (Seerr), not here.';
 

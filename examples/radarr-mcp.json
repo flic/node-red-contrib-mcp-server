@@ -32,7 +32,7 @@
     "mcpServer": "rdr-server",
     "toolName": "radarr_list_movies",
     "description": "Films in the library, by title. has_file says whether the film is downloaded; without it the film is only on the list. Filter on title or has_file.",
-    "inputSchema": "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Only titles containing this. Original and translated titles count too; case and accents do not matter.\"},\"has_file\":{\"type\":\"boolean\",\"description\":\"true: only downloaded films; false: only those not downloaded\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500,\"description\":\"Max films (default 200)\"}},\"additionalProperties\":false}",
+    "inputSchema": "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Only titles containing this. Give the English or original title: only some translated titles are known, so a translated one can miss films that are there. Case, accents and punctuation do not matter.\"},\"has_file\":{\"type\":\"boolean\",\"description\":\"true: only downloaded films; false: only those not downloaded\"},\"limit\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":500,\"description\":\"Max films (default 200)\"}},\"additionalProperties\":false}",
     "topic": "",
     "timeout": 30,
     "requiredValue": "",

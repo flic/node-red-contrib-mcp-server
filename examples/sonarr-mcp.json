@@ -32,7 +32,7 @@
     "mcpServer": "snr-server",
     "toolName": "sonarr_get_series",
     "description": "TV series in the library, by title: year, status, monitored, and episode counts. episodes counts only aired episodes that are monitored or downloaded, episodes_in_all every one, unaired and specials too. Filter on title or on incomplete series. For what one series really lacks, take its id to sonarr_get_episodes.",
-    "inputSchema": "{\"type\":\"object\",\"properties\":{\"series_id\":{\"type\":\"integer\",\"description\":\"Only this series, by its Sonarr id\"},\"title\":{\"type\":\"string\",\"description\":\"Only titles containing this. Original and translated titles count too; case and accents do not matter.\"},\"incomplete\":{\"type\":\"boolean\",\"description\":\"true: only series with monitored, aired episodes missing; false: only those with none missing\"}},\"additionalProperties\":false}",
+    "inputSchema": "{\"type\":\"object\",\"properties\":{\"series_id\":{\"type\":\"integer\",\"description\":\"Only this series, by its Sonarr id\"},\"title\":{\"type\":\"string\",\"description\":\"Only titles containing this. Give the English or original title: only some translated titles are known, so a translated one can miss films that are there. Case, accents and punctuation do not matter.\"},\"incomplete\":{\"type\":\"boolean\",\"description\":\"true: only series with monitored, aired episodes missing; false: only those with none missing\"}},\"additionalProperties\":false}",
     "topic": "",
     "timeout": 30,
     "requiredValue": "",

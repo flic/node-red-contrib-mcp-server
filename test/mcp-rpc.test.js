@@ -107,6 +107,30 @@ describe('lib/mcp-rpc scope gate', function () {
         assert.deepStrictEqual(out.body.result.tools.map(t => t.name).sort(), ['gated', 'open']);
     });
 
+    const perTool = () => ({
+        requiredScope: 'mcp:a,mcp:b',
+        tools: {
+            a: { description: 'a', schema: { type: 'object', properties: {} }, timeoutMs: 5000, requiredValue: '', requiredScope: 'mcp:a' },
+            b: { description: 'b', schema: { type: 'object', properties: {} }, timeoutMs: 5000, requiredValue: '', requiredScope: 'mcp:b' },
+            free: { description: 'free', schema: { type: 'object', properties: {} }, timeoutMs: 5000, requiredValue: '' }
+        }
+    });
+    const seen = async scope => (await list({ claims: scoped(scope), deps: deps(perTool()) })).body.result.tools.map(t => t.name);
+
+    it('lists only the tools whose own scope the token carries', async function () {
+        assert.deepStrictEqual(await seen('openid mcp:a'), ['a', 'free']);
+        assert.deepStrictEqual(await seen('openid mcp:a mcp:b'), ['a', 'b', 'free']);
+        assert.deepStrictEqual(await seen('openid'), []);
+    });
+
+    it('refuses a tool by name when its own scope is missing, and lets the others through', async function () {
+        const refused = await call('b', { claims: scoped('openid mcp:a'), deps: deps(perTool()) });
+        assert.strictEqual(refused.body.result.isError, true);
+        assert.ok(refused.body.result.content[0].text.includes('Access denied'));
+        const ok = await call('a', { claims: scoped('openid mcp:a'), deps: deps(perTool()) });
+        assert.ok(!ok.body.result.isError);
+    });
+
     it('imposes nothing when no scope is required', async function () {
         const out = await list({ claims: claims(['media']), deps: deps() });
         assert.strictEqual(out.body.result.tools.length, 2);

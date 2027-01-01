@@ -474,3 +474,22 @@ describe('MCP Server HTTP (4.0.0)', function () {
         assert.strictEqual(wrote, false);
     });
 });
+
+describe('MCP Server a tool\'s own scope', function () {
+    const register = (serverScope, toolScope) => {
+        const { node, warnings } = loadServer({ path: 'tools', requiredScope: serverScope });
+        node.registerMCPTool('t', 'd', { type: 'object', properties: {} }, 5, '', 'o', { requiredScope: toolScope });
+        return { entry: node.mcpRegisteredTools.t, said: warnings.filter(w => w.includes('does not tell clients to ask for')) };
+    };
+
+    it('keeps it, quietly when the server names it', function () {
+        const { entry, said } = register('mcp:a,mcp:b', 'mcp:b');
+        assert.strictEqual(entry.requiredScope, 'mcp:b');
+        assert.deepStrictEqual(said, []);
+    });
+
+    it('warns when the server does not name it, and not for a tool without one', function () {
+        assert.strictEqual(register('mcp:a', 'mcp:b').said.length, 1);
+        assert.deepStrictEqual(register('mcp:a', undefined), { entry: register('mcp:a', '').entry, said: [] });
+    });
+});

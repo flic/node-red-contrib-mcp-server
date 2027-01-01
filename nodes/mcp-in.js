@@ -40,7 +40,8 @@ module.exports = function (RED) {
         const openWorld = config.world === 'open' ? true : config.world === 'closed' ? false : undefined;
         mcpServer.registerMCPTool(toolName, config.description, schema, timeoutSec, requiredValue, node.id,
             { validate: config.validateArgs !== false, readOnly, destructive, idempotent, openWorld,
-                alwaysListed: config.alwaysListed === true, title: config.title || '' });
+                alwaysListed: config.alwaysListed === true, title: config.title || '',
+                requiredScope: (config.requiredScope || '').trim() });
 
         const exposeClaims = config.exposeClaims === true;
 

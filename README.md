@@ -336,6 +336,12 @@ would write. The client's grant has to bound the user's rights, not be ignored.
 
 The required scope is added to `scopes_supported` automatically, so there is nothing to repeat in the scopes field, and it is named in the `WWW-Authenticate` challenge on a 401.
 
+A tool can require a scope of its own (**MCP In** → **Required scope**, 4.5.0), on top of the server's. That lets
+several services share one server with a permission each: name them all on the server, where the list is
+any-of and is what clients are told to ask for (`mcp:films,mcp:series`), and one on each tool. A client
+granted only `mcp:films` sees and can call only those tools. A tool whose scope the server does not
+name is reported in the log, since no client would know to ask for it.
+
 The scope claim is read the way OAuth defines it
 ([RFC 6749 §3.3](https://datatracker.ietf.org/doc/html/rfc6749#section-3.3)): a space-delimited
 string, or an array if your provider sends one. The claim name is not configurable because it is standardised; `scp` is read as a fallback for

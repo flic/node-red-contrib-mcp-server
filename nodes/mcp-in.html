@@ -80,6 +80,13 @@
     <div class="form-tips" style="margin-left:105px; margin-bottom:8px;">
         <small>Per-tool access gate. Comma-separated values of the MCP Server node's <b>Access claim</b> (<span id="mcp-in-claim-name"><code>sub</code></span>) — the caller's claim must contain <b>at least one</b> of them for this tool to be listed or callable. Applied <b>on top of</b> that server's own <b>Server access</b> list, not instead of it: callers must clear both.</small>
     </div>
+    <div class="form-row">
+        <label for="node-input-requiredScope"><i class="fa fa-check-circle"></i> Required scope</label>
+        <input type="text" id="node-input-requiredScope" placeholder="(empty = no extra restriction)" style="width:calc(100% - 105px)">
+    </div>
+    <div class="form-tips" style="margin-left:105px; margin-bottom:8px;">
+        <small>What the <b>client</b> must be allowed to do: comma-separated OAuth scopes, of which its token must carry <b>at least one</b> for this tool. List every tool's scopes in the MCP Server node's <b>Required scope</b> too, since that is what clients are told to ask for.</small>
+    </div>
 
     <hr style="margin:12px 0">
 
@@ -155,6 +162,11 @@
     don't qualify never see the tool — it is absent from <code>tools/list</code> and from the
     server's <code>initialize</code> instructions — and a direct call is refused with an
     explanatory message.</p>
+    <p><b>Required scope</b> gates this one tool on what the client was granted, rather than on who the
+    user is: several services can share one server with a permission each. The server's own <b>Required
+    scope</b> is any-of and names them all, e.g. <code>mcp:films,mcp:series</code>; each tool then names
+    its own. A client granted only <code>mcp:films</code> sees only those tools. Calls from inside this
+    Node-RED (MCP Call, an agent's local connection) carry no token and are not gated.</p>
 </script>
 
 <script type="text/javascript">
@@ -178,6 +190,7 @@
             topic        : { value: '' },
             timeout      : { value: 30 },
             requiredValue: { value: '' },
+            requiredScope: { value: '' },
             validateArgs : { value: true },
             access       : { value: '' },
             idempotent   : { value: false },

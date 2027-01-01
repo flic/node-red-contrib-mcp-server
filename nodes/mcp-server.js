@@ -11,7 +11,7 @@ const { createHttpGuards, hostFilter, hostRegistry } = require('../lib/http-guar
 const { toolOk, respond, rpcErr, unknownTool } = require('../lib/tool-result');
 const { handleRpc }                  = require('../lib/mcp-rpc');
 const { parseSkill }                 = require('../lib/skills');
-const { requiredScopeChallenge, advertisedScopes,
+const { parseList, requiredScopeChallenge, advertisedScopes,
         visibleTools,
         gateReadsClaim }             = require('../lib/claim-gate');
 const { buildProtectedResourceMetadata } = require('../lib/oauth-discovery');
@@ -297,11 +297,21 @@ module.exports = function (RED) {
                     + 'each call will run every one of those flows, with unpredictable results. '
                     + 'Rename the tools so each name is unique.');
             }
+            // opts.requiredScope (4.5.0): what the client's token must carry for this tool, any of a
+            // comma-separated list, on top of the server's own. Clients ask for the scopes the server
+            // names, so one that only a tool knows about leaves that tool hidden from everyone.
+            const toolScope = opts && typeof opts.requiredScope === 'string' ? opts.requiredScope.trim() : '';
+            const unasked = parseList(toolScope).filter(s => !advertisedArr.includes(s));
+            if (unasked.length) {
+                node.warn('MCP tool "' + name + '" requires the scope ' + unasked.join(', ')
+                    + ', which this server does not tell clients to ask for. Add it to the server\'s Required scope.');
+            }
             node.mcpRegisteredTools[name] = {
                 description,
                 schema,
                 timeoutMs     : (timeoutSec || 30) * 1000,   // NaN/0 → default, not an instant timeout
                 requiredValue : requiredValue || '',
+                requiredScope : toolScope,
                 validate,
                 ownerId,
                 readOnly,

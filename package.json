@@ -31,9 +31,8 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "eslint nodes lib resources test scripts examples-src && mocha \"test/**/*.test.js\" && node --test examples-src/sl/lib.test.js examples-src/arr/lib.test.js",
-    "test:announce": "node --env-file=.env scripts/bsky-announce.js",
-    "lint": "eslint nodes lib resources test scripts examples-src"
+    "test": "eslint nodes lib resources test examples-src && mocha \"test/**/*.test.js\" && node --test examples-src/sl/lib.test.js examples-src/arr/lib.test.js",
+    "lint": "eslint nodes lib resources test examples-src"
   },
   "engines": {
     "node": ">=22"
@@ -53,7 +52,6 @@
     "js-yaml": "^4.3.3"
   },
   "devDependencies": {
-    "@atproto/api": "^0.20.34",
     "eslint": "^10.8.1",
     "globals": "^17.11.0",
     "mocha": "^10.7.3"

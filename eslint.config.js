@@ -67,17 +67,4 @@ module.exports = [
             'no-unused-vars': ['warn', { args: 'none' }]
         }
     },
-    {
-        // scripts/ are ES modules run by hand or from npm lifecycle hooks.
-        files: ['scripts/**/*.js'],
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: 'module',
-            globals: nodeGlobals
-        },
-        rules: {
-            'no-undef': 'error',
-            'no-unused-vars': ['warn', { args: 'none' }]
-        }
-    }
 ];
